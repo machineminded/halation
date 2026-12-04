@@ -78,7 +78,10 @@ export default function Canvas({
   useEffect(() => {
     if (!gridOpen) return;
     const onKey = (e) => {
+      const t = e.target;
+      const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
       if (e.key === "Escape") setGridOpen(false);
+      else if (typing) return; // arrow keys belong to the focused field (e.g. prompt caret)
       else if (e.key === "ArrowRight") setSlide((i) => (i + 1) % n);
       else if (e.key === "ArrowLeft") setSlide((i) => (i - 1 + n) % n);
     };
