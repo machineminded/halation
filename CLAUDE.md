@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Rules
 
-You are to only stay within c:\projects\chroma-ui to do work.  Exploring and reading files outside of this folder are prohibited.  Inspecting docker containers or other virtual machines is prohibited.
+You are to only stay within the current working directory to do work.  Exploring and reading files outside of this folder are prohibited.  Inspecting docker containers or other virtual machines is prohibited.
 
 
 ## Commands
