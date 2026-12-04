@@ -1,7 +1,7 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import Icons from "./Icons";
 import { COLORS, sliderStyle, valStyle, labelStyle, inputStyle } from "../styles";
-import { NO_OUTPAINT } from "../constants";
+import { NO_OUTPAINT, MASK_FEATHER_PX } from "../constants";
 
 const OUTPAINT_SIDES = ["left", "top", "right", "bottom"];
 const MAX_OUTPAINT_PX = 2048;
@@ -44,6 +44,7 @@ export default function Canvas({
   hasMask,
   setHasMask,
   brushSize,
+  maskFeather, setMaskFeather,
   setBrushSize,
   outpaint,         // { left, top, right, bottom } px to add around the image
   setOutpaint,
@@ -97,6 +98,8 @@ export default function Canvas({
   const [isPanning, setIsPanning] = useState(false);
   const [panStart, setPanStart] = useState({ x: 0, y: 0 });
   const [isDrawing, setIsDrawing] = useState(false);
+  // Brush outline following the pointer (container-relative px); null when hidden
+  const [brushPos, setBrushPos] = useState(null);
 
   // Scale factor for CSS display size vs native resolution
   const displayScale = Math.min(1, 600 / Math.max(canvasSize.w, canvasSize.h));
@@ -190,6 +193,12 @@ export default function Canvas({
   };
 
   const handleMouseMove = (e) => {
+    if (activeTool === "inpaint" && !e.target.closest("button")) {
+      const box = e.currentTarget.getBoundingClientRect();
+      setBrushPos({ x: e.clientX - box.left, y: e.clientY - box.top, erase: e.altKey });
+    } else if (brushPos) {
+      setBrushPos(null);
+    }
     if (isPanning) {
       setPanOffset({ x: e.clientX - panStart.x, y: e.clientY - panStart.y });
       return;
@@ -203,6 +212,8 @@ export default function Canvas({
       }
     }
   };
+
+  const handleMouseLeave = () => { setBrushPos(null); handleMouseUp(); };
 
   const handleMouseUp = () => {
     if (isPanning) setIsPanning(false);
@@ -218,7 +229,7 @@ export default function Canvas({
   const isInpaintActive = activeTool === "inpaint";
   const cursor = activeTool === "move"
     ? (isPanning ? "grabbing" : "grab")
-    : isInpaintActive ? "crosshair" : "default";
+    : isInpaintActive ? "none" : "default"; // inpaint draws its own brush outline
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
@@ -241,16 +252,29 @@ export default function Canvas({
           {/* Brush size */}
           <span style={{ color: COLORS.textDim }}>Brush</span>
           <input
-            type="range" min={4} max={200} value={brushSize}
+            type="range" min={4} max={400} value={brushSize}
             onChange={(e) => setBrushSize(Number(e.target.value))}
             style={{ width: 80, accentColor: COLORS.accent }}
           />
           <span style={valStyle}>{brushSize}px</span>
 
+          {/* Mask feather: fades the mask edge outward (1 -> 0) when sent to ComfyUI */}
+          <label
+            title={`Fade the mask outward over ${MASK_FEATHER_PX}px (fully opaque at your painted edge, transparent beyond) so the repaint blends into the original`}
+            style={{ display: "flex", alignItems: "center", gap: 4, color: COLORS.textDim, cursor: "pointer" }}
+          >
+            <input
+              type="checkbox" checked={maskFeather}
+              onChange={(e) => setMaskFeather(e.target.checked)}
+              style={{ accentColor: COLORS.accent, margin: 0 }}
+            />
+            Feather
+          </label>
+
           <span style={{ color: COLORS.border }}>|</span>
 
           {/* Outpaint padding */}
-          <span style={{ color: COLORS.textDim }} title="Pixels to add beyond each edge of the image — applied along with a painted mask; padding alone does not run inpaint">Outpaint</span>
+          <span style={{ color: COLORS.textDim }} title="Pixels to add beyond each edge of the image — any value above 0 (with the inpaint tool) runs outpaint, with or without a mask">Outpaint</span>
           {OUTPAINT_SIDES.map((side) => (
             <NumberField
               key={side} label={side[0].toUpperCase()} title={`Extend ${side} (px)`}
@@ -314,7 +338,7 @@ export default function Canvas({
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
+        onMouseLeave={handleMouseLeave}
         onWheel={handleWheel}
         {...dropHandlers}
       >
@@ -525,6 +549,19 @@ export default function Canvas({
         }}>
           {Math.round(zoom * 100)}%
         </div>
+
+        {/* Brush outline: true brush size at the current zoom (white = paint, dashed red = Alt-erase) */}
+        {isInpaintActive && brushPos && (() => {
+          const d = Math.max(6, brushSize * displayScale * zoom);
+          return (
+            <div style={{
+              position: "absolute", left: brushPos.x - d / 2, top: brushPos.y - d / 2, width: d, height: d,
+              borderRadius: "50%", pointerEvents: "none", zIndex: 12, boxSizing: "border-box",
+              border: brushPos.erase ? `1px dashed ${COLORS.danger}` : "1px solid rgba(255,255,255,0.95)",
+              boxShadow: "0 0 0 1px rgba(0,0,0,0.6)",
+            }} />
+          );
+        })()}
 
         {/* Progress card — corner-sized so the canvas stays usable (e.g. painting the next mask) while a job runs */}
         {generating && (

@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import * as api from "./api/comfyApi";
 import { tools } from "./components/Toolbar";
-import { COMFYUI_DEFAULT, KREA2_DEFAULTS, DEFAULT_LORA_1, CHAT_DEFAULTS, NO_OUTPAINT } from "./constants";
+import { COMFYUI_DEFAULT, KREA2_DEFAULTS, MASK_FEATHER_PX, DEFAULT_LORA_1, CHAT_DEFAULTS, NO_OUTPAINT } from "./constants";
 import family from "./workflows/krea2";
 import { buildChatWorkflow, buildChatPrompt, extractChatReply } from "./workflows/chat";
 import CHAT_SKILLS from "./data/chatSkills.json";
 import { COLORS } from "./styles";
+import { featherMaskImageData } from "./utils/maskFeather";
 import { DEFAULT_CROP, loadImageSize, renderCrop } from "./utils/crop";
 
 import MenuBar from "./components/MenuBar";
@@ -208,6 +209,7 @@ export default function Halation() {
   // ---- Inpaint ----
   const [hasMask, setHasMask] = useState(false);
   const [brushSize, setBrushSize] = useState(KREA2_DEFAULTS.brushSize);
+  const [maskFeather, setMaskFeather] = useState(KREA2_DEFAULTS.maskFeather);
   const [outpaint, setOutpaint] = useState(NO_OUTPAINT);
   const [referenceMaxEdge, setReferenceMaxEdge] = useState(KREA2_DEFAULTS.referenceMaxEdge);
   const maskCanvasRef = useRef(null);
@@ -242,10 +244,10 @@ export default function Halation() {
   useEffect(() => { saveJSON(CHAT_SKILL_KEY, chatSkillName); }, [chatSkillName]);
   const activeChatSkill = CHAT_SKILLS.find((s) => s.name === chatSkillName) ?? null;
 
-  // The inpaint workflow runs only with the inpaint tool selected, an image on the
-  // canvas, and a painted mask. Outpaint padding rides along with a mask but can't
-  // trigger inpaint on its own.
-  const willInpaint = activeTool === "inpaint" && !!currentImage && hasMask;
+  // The inpaint workflow runs with the inpaint tool selected, an image on the canvas,
+  // and either a painted mask (inpaint) or any outpaint padding above 0 (outpaint).
+  const hasOutpaint = Object.values(outpaint).some((v) => v > 0);
+  const willInpaint = activeTool === "inpaint" && !!currentImage && (hasMask || hasOutpaint);
 
   // ===========================================================================
   // Connection
@@ -400,6 +402,10 @@ export default function Halation() {
         if (maskData.data[i] > 128) count++;
       }
       console.log(`[Halation] Mask: ${count} pixels out of ${canvasSize.w * canvasSize.h} (${(100 * count / (canvasSize.w * canvasSize.h)).toFixed(1)}%)`);
+
+      // Feather: keep the painted area fully opaque and fade the mask 1 -> 0 over
+      // MASK_FEATHER_PX beyond it, so the repaint blends into the original.
+      if (maskFeather) maskExportCtx.putImageData(featherMaskImageData(maskData, MASK_FEATHER_PX), 0, 0);
     }
 
     const maskBlob = await new Promise((r) => maskExportCanvas.toBlob(r, "image/png"));
@@ -407,7 +413,7 @@ export default function Halation() {
     console.log("[Halation] Uploaded mask:", maskResult.fullName);
 
     return { imageName: imageResult.fullName, maskName: maskResult.fullName };
-  }, [serverUrl, currentImage, canvasSize, maskCanvasRef]);
+  }, [serverUrl, currentImage, canvasSize, maskCanvasRef, maskFeather]);
 
   // ===========================================================================
   // Queue management — cancel one prompt, or drop everything still waiting.
@@ -454,9 +460,7 @@ export default function Halation() {
   // the generated-images History tab are left alone.
   // ===========================================================================
   const handleClearAll = useCallback(() => {
-    if (!window.confirm("Clear the canvas, all prompt boxes, and the entire prompt history (including starred prompts)? This can't be undone.")) return;
     handleClearMask();
-    if (currentImage?.startsWith("blob:") && currentImage !== img2imgSource?.url) URL.revokeObjectURL(currentImage);
     setCurrentImage(null);
     setCurrentImageFilename(null);
     setBatchResults([]);
@@ -467,7 +471,7 @@ export default function Halation() {
     setPromptTabState((st) => ({ ...st, tabs: st.tabs.map((t) => ({ ...t, positive: "", negative: "" })) }));
     setPromptHistory([]);
     setStatusMsg("Cleared canvas, prompts and prompt history");
-  }, [handleClearMask, currentImage, img2imgSource, genSize]);
+  }, [handleClearMask, genSize]);
 
   // ===========================================================================
   // Load a local image file onto the canvas (File → Load Image, or drag & drop).
@@ -486,6 +490,11 @@ export default function Halation() {
       handleClearMask();
       setCurrentImage(url);
       setCurrentImageFilename(file.name);
+      // Keep it in History so it can go back on the canvas without re-opening the file
+      setGeneratedImages((prev) => [{
+        url, filename: file.name, timestamp: Date.now(), type: "loaded",
+        seed: null, prompt: "", negative: "", style: null, tabName: "",
+      }, ...prev]);
       setStatusMsg(`Loaded ${file.name} (${w} × ${h}) — press I to paint an inpaint mask`);
     } catch {
       URL.revokeObjectURL(url);
@@ -936,6 +945,7 @@ export default function Halation() {
             zoom={zoom} setZoom={setZoom} panOffset={panOffset} setPanOffset={setPanOffset}
             maskCanvasRef={maskCanvasRef} hasMask={hasMask} setHasMask={setHasMask}
             brushSize={brushSize} setBrushSize={setBrushSize}
+            maskFeather={maskFeather} setMaskFeather={setMaskFeather}
             outpaint={outpaint} setOutpaint={setOutpaint}
             referenceMaxEdge={referenceMaxEdge} setReferenceMaxEdge={setReferenceMaxEdge}
             onClearMask={handleClearMask}
@@ -948,7 +958,7 @@ export default function Halation() {
             positive={positive} setPositive={setPositive}
             negative={negative} setNegative={setNegative} cfg={cfg}
             onGenerate={handleGenerate} submitting={submitting} queueCount={queue.running.length + queue.pending.length}
-            generateLabel={willInpaint ? "Inpaint" : "Generate"}
+            generateLabel={!willInpaint ? "Generate" : hasMask ? "Inpaint" : "Outpaint"}
             selectedStyle={selectedStyle}
             promptTabs={promptTabs} activePromptTabId={activePromptTab.id}
             onSelectTab={selectPromptTab} onAddTab={() => addPromptTab()} onCloseTab={closePromptTab}

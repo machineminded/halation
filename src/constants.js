@@ -48,6 +48,9 @@ export const NO_OUTPAINT = { left: 0, top: 0, right: 0, bottom: 0 };
 // Loaded into the LoRA 1 slot at startup (4-step distillation LoRA, pairs with steps: 4)
 export const DEFAULT_LORA_1 = "4-steps-dmd-lora.safetensors";
 
+// Width of the mask fade (1 -> 0) added around the painted area when Feather is on
+export const MASK_FEATHER_PX = 128;
+
 export const KREA2_DEFAULTS = {
   steps: 4,
   cfg: 1.0,
@@ -55,6 +58,7 @@ export const KREA2_DEFAULTS = {
   clipName: TEXT_ENCODER,
   vaeName: "wan_2.1_vae.safetensors",
   img2imgDenoise: 0.75,
-  brushSize: 40,
+  brushSize: 80,
+  maskFeather: true, // fade the exported inpaint mask outward by MASK_FEATHER_PX
   referenceMaxEdge: 384, // AnyPaint's reference_max_edge
 };
