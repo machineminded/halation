@@ -63,7 +63,6 @@ export default function Canvas({
       if (!isFileDrag(e)) return;
       e.preventDefault();
       setDragDepth(0);
-      if (generating) return;
       onDropImage?.(e.dataTransfer.files[0]);
     },
   };
@@ -251,7 +250,7 @@ export default function Canvas({
           <span style={{ color: COLORS.border }}>|</span>
 
           {/* Outpaint padding */}
-          <span style={{ color: COLORS.textDim }} title="Pixels to add beyond each edge of the image">Outpaint</span>
+          <span style={{ color: COLORS.textDim }} title="Pixels to add beyond each edge of the image — applied along with a painted mask; padding alone does not run inpaint">Outpaint</span>
           {OUTPAINT_SIDES.map((side) => (
             <NumberField
               key={side} label={side[0].toUpperCase()} title={`Extend ${side} (px)`}
@@ -323,12 +322,12 @@ export default function Canvas({
         {dragDepth > 0 && (
           <div style={{
             position: "absolute", inset: 8, zIndex: 20, pointerEvents: "none",
-            border: `2px dashed ${generating ? COLORS.textDimmer : COLORS.accent}`, borderRadius: 10,
-            background: generating ? "rgba(0,0,0,0.4)" : "rgba(51,255,102,0.08)",
+            border: `2px dashed ${COLORS.accent}`, borderRadius: 10,
+            background: "rgba(51,255,102,0.08)",
             display: "flex", alignItems: "center", justifyContent: "center",
-            color: generating ? COLORS.textDim : COLORS.accent, fontSize: 13,
+            color: COLORS.accent, fontSize: 13,
           }}>
-            {generating ? "Wait for the current generation to finish" : "Drop image to load it onto the canvas"}
+            Drop image to load it onto the canvas
           </div>
         )}
 
@@ -527,27 +526,29 @@ export default function Canvas({
           {Math.round(zoom * 100)}%
         </div>
 
-        {/* Progress overlay */}
+        {/* Progress card — corner-sized so the canvas stays usable (e.g. painting the next mask) while a job runs */}
         {generating && (
           <div style={{
-            position: "absolute", inset: 0, background: "rgba(0,0,0,0.6)",
-            display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12,
+            position: "absolute", top: 8, right: 8, width: 220, zIndex: 15,
+            background: `${COLORS.bgDark}ee`, border: `1px solid ${COLORS.border}`, borderRadius: 6,
+            padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6,
           }}>
-            <div style={{ width: 200, height: 3, background: COLORS.border, borderRadius: 2, overflow: "hidden" }}>
+            <div style={{ height: 3, background: COLORS.border, borderRadius: 2, overflow: "hidden" }}>
               <div style={{
                 height: "100%", background: `linear-gradient(90deg, ${COLORS.accent}, ${COLORS.accentDark})`,
                 width: `${progress}%`, transition: "width 0.3s",
                 boxShadow: "0 0 10px #33ff6688",
               }} />
             </div>
-            <span style={{ fontSize: 11, color: COLORS.accent }}>{statusMsg}</span>
+            <span style={{ fontSize: 10, color: COLORS.accent, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={statusMsg}>{statusMsg}</span>
             <button
               onClick={onCancel}
+              title="Cancel the running generation (the rest of the queue keeps going)"
               style={{
-                marginTop: 4, padding: "5px 18px",
+                alignSelf: "flex-start", padding: "3px 12px",
                 background: "transparent", border: `1px solid ${COLORS.danger}`,
                 borderRadius: 5, color: COLORS.danger, cursor: "pointer",
-                fontSize: 11, fontFamily: "inherit", letterSpacing: 0.5,
+                fontSize: 10, fontFamily: "inherit", letterSpacing: 0.5,
               }}
             >
               Cancel

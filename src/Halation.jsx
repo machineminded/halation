@@ -160,8 +160,23 @@ export default function Halation() {
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
 
   // ---- Generation ----
-  const [generating, setGenerating] = useState(false);
+  // Generation goes through ComfyUI's own queue: submitting only uploads + queues a
+  // prompt, so more can be added while one runs. `tracked` holds the prompts THIS
+  // app queued (promptId -> metadata) so finished ones can be filed into History;
+  // `queue` mirrors what ComfyUI reports, including other clients' jobs.
+  const [submitting, setSubmitting] = useState(false); // uploading + queueing right now
+  const submittingRef = useRef(false);
+  const [queue, setQueue] = useState({ running: [], pending: [] });
+  const [tracked, setTracked] = useState({});
+  const trackedRef = useRef({});
+  const updateTracked = useCallback((fn) => {
+    trackedRef.current = fn(trackedRef.current);
+    setTracked(trackedRef.current);
+  }, []);
+  const kickQueueRef = useRef(null); // asks the queue poller to refresh right now
+  const runningIdRef = useRef(null); // promptId of our job that is executing
   const [progress, setProgress] = useState(0);
+  const generating = queue.running.some((i) => tracked[i.promptId]); // one of OUR jobs is executing
   const [statusMsg, setStatusMsg] = useState("Ready");
   const [currentImageFilename, setCurrentImageFilename] = useState(null);
   const [generatedImages, setGeneratedImages] = useState([]);
@@ -196,9 +211,8 @@ export default function Halation() {
   const [outpaint, setOutpaint] = useState(NO_OUTPAINT);
   const [referenceMaxEdge, setReferenceMaxEdge] = useState(KREA2_DEFAULTS.referenceMaxEdge);
   const maskCanvasRef = useRef(null);
-  const abortControllerRef = useRef(null);
   // Stable per-tab client ID so ComfyUI's WebSocket progress messages can be
-  // correlated with prompts this app queues (see openProgressSocket).
+  // correlated with prompts this app queues (see openQueueSocket).
   const clientIdRef = useRef(crypto.randomUUID());
 
   // ---- Img2Img ----
@@ -228,9 +242,10 @@ export default function Halation() {
   useEffect(() => { saveJSON(CHAT_SKILL_KEY, chatSkillName); }, [chatSkillName]);
   const activeChatSkill = CHAT_SKILLS.find((s) => s.name === chatSkillName) ?? null;
 
-  // The inpaint tool needs something to generate: a painted mask or outpaint padding
-  const hasOutpaint = Object.values(outpaint).some((v) => v > 0);
-  const willInpaint = activeTool === "inpaint" && !!currentImage && (hasMask || hasOutpaint);
+  // The inpaint workflow runs only with the inpaint tool selected, an image on the
+  // canvas, and a painted mask. Outpaint padding rides along with a mask but can't
+  // trigger inpaint on its own.
+  const willInpaint = activeTool === "inpaint" && !!currentImage && hasMask;
 
   // ===========================================================================
   // Connection
@@ -339,7 +354,8 @@ export default function Halation() {
   // Helper: upload current canvas image + mask as SEPARATE files to ComfyUI
   // Returns { imageName, maskName }
   // ===========================================================================
-  const uploadCanvasAndMask = useCallback(async () => {
+  // `tag` makes the filenames unique so a still-queued job's inputs aren't overwritten.
+  const uploadCanvasAndMask = useCallback(async (tag = "") => {
     // 1) Upload the source image (no alpha manipulation needed)
     const imgCanvas = document.createElement("canvas");
     imgCanvas.width = canvasSize.w;
@@ -356,7 +372,7 @@ export default function Halation() {
     }
 
     const imageBlob = await new Promise((r) => imgCanvas.toBlob(r, "image/png"));
-    const imageResult = await api.uploadImage(serverUrl, imageBlob, "halation_source.png");
+    const imageResult = await api.uploadImage(serverUrl, imageBlob, `halation_source${tag}.png`);
     console.log("[Halation] Uploaded source image:", imageResult.fullName);
 
     // 2) Upload the mask as a separate image
@@ -387,19 +403,38 @@ export default function Halation() {
     }
 
     const maskBlob = await new Promise((r) => maskExportCanvas.toBlob(r, "image/png"));
-    const maskResult = await api.uploadImage(serverUrl, maskBlob, "halation_mask.png");
+    const maskResult = await api.uploadImage(serverUrl, maskBlob, `halation_mask${tag}.png`);
     console.log("[Halation] Uploaded mask:", maskResult.fullName);
 
     return { imageName: imageResult.fullName, maskName: maskResult.fullName };
   }, [serverUrl, currentImage, canvasSize, maskCanvasRef]);
 
   // ===========================================================================
-  // Cancel generation
+  // Queue management — cancel one prompt, or drop everything still waiting.
+  // Cancelling touches only the chosen prompt; the rest of the queue carries on.
   // ===========================================================================
+  const handleQueueCancel = useCallback(async (promptId) => {
+    const wasPending = queue.pending.some((i) => i.promptId === promptId);
+    setStatusMsg(wasPending ? "Removed from queue" : "Cancelling...");
+    // A pending prompt never reaches History, so stop tracking it now; a running
+    // one stays tracked and reports "Cancelled" when ComfyUI confirms the interrupt.
+    if (wasPending) updateTracked(({ [promptId]: _gone, ...rest }) => rest);
+    await api.cancelPrompt(serverUrl, promptId);
+    kickQueueRef.current?.();
+  }, [serverUrl, queue.pending, updateTracked]);
+
   const handleCancel = useCallback(() => {
-    abortControllerRef.current?.abort();
-    api.interruptExecution(serverUrl);
-  }, [serverUrl]);
+    if (runningIdRef.current) handleQueueCancel(runningIdRef.current);
+  }, [handleQueueCancel]);
+
+  const handleClearPending = useCallback(async () => {
+    const ids = new Set(queue.pending.map((i) => i.promptId));
+    if (ids.size === 0) return;
+    await api.clearPending(serverUrl);
+    updateTracked((t) => Object.fromEntries(Object.entries(t).filter(([id]) => !ids.has(id))));
+    setStatusMsg(`Cleared ${ids.size} queued prompt${ids.size === 1 ? "" : "s"}`);
+    kickQueueRef.current?.();
+  }, [serverUrl, queue.pending, updateTracked]);
 
   // ===========================================================================
   // Clear mask
@@ -412,6 +447,27 @@ export default function Halation() {
     }
     setHasMask(false);
   }, []);
+
+  // ===========================================================================
+  // Clear everything: canvas (image, mask, outpaint, view), the text in every prompt
+  // tab, and the saved prompt history (starred entries too). The ComfyUI queue and
+  // the generated-images History tab are left alone.
+  // ===========================================================================
+  const handleClearAll = useCallback(() => {
+    if (!window.confirm("Clear the canvas, all prompt boxes, and the entire prompt history (including starred prompts)? This can't be undone.")) return;
+    handleClearMask();
+    if (currentImage?.startsWith("blob:") && currentImage !== img2imgSource?.url) URL.revokeObjectURL(currentImage);
+    setCurrentImage(null);
+    setCurrentImageFilename(null);
+    setBatchResults([]);
+    setOutpaint(NO_OUTPAINT);
+    setCanvasSize(genSize);
+    setZoom(1);
+    setPanOffset({ x: 0, y: 0 });
+    setPromptTabState((st) => ({ ...st, tabs: st.tabs.map((t) => ({ ...t, positive: "", negative: "" })) }));
+    setPromptHistory([]);
+    setStatusMsg("Cleared canvas, prompts and prompt history");
+  }, [handleClearMask, currentImage, img2imgSource, genSize]);
 
   // ===========================================================================
   // Load a local image file onto the canvas (File → Load Image, or drag & drop).
@@ -502,16 +558,19 @@ export default function Halation() {
   // ===========================================================================
   // Generate (txt2img, img2img, or inpaint depending on mode)
   // ===========================================================================
-  // runGeneration does ONE generation for one prompt using the current workflow
-  // settings; it throws on failure. runJobs wraps it with validation, the
-  // generating/cancel state, and prompt-history recording, for 1..N prompts.
-  const runGeneration = useCallback(async ({ positive, negative, style, tabName }, statusPrefix = "") => {
+  // submitGeneration builds ONE prompt from the current settings, uploads any
+  // inputs, queues it on ComfyUI and starts tracking it; it throws on failure and
+  // does NOT wait for the result (the queue poller below files it when done).
+  // runJobs wraps it with validation and prompt-history recording for 1..N prompts.
+  const submitGeneration = useCallback(async ({ positive, negative, style, tabName }, statusPrefix = "") => {
     const status = (msg) => setStatusMsg(statusPrefix + msg);
-    setProgress(0);
     status("Queueing prompt...");
 
     const effectivePositive = style ? `${positive}, ${style.prompt}` : positive;
     const actualSeed = seed === -1 ? Math.floor(Math.random() * 2 ** 32) : seed;
+    // Uploaded inputs use fixed filenames; if anything of ours is still queued,
+    // give these a unique name so we don't overwrite what that job will read.
+    const tag = Object.keys(trackedRef.current).length > 0 ? `_${Date.now().toString(36)}` : "";
     let workflow;
     let isInpaint = false;
     let genType = "txt2img";
@@ -521,9 +580,8 @@ export default function Halation() {
       isInpaint = true;
       genType = "inpaint";
       status("Uploading image + mask...");
-      const { imageName, maskName } = await uploadCanvasAndMask();
+      const { imageName, maskName } = await uploadCanvasAndMask(tag);
 
-      status("Generating inpaint...");
       workflow = family.buildInpaint({
         imageName, maskName, positive: effectivePositive, negative,
         seed: actualSeed, steps, cfg,
@@ -541,10 +599,9 @@ export default function Halation() {
         genType = "img2img";
         status("Uploading img2img source...");
         const blob = await renderCrop(img2imgSource, img2imgCrop, genSize.w, genSize.h);
-        initImageName = (await api.uploadImage(serverUrl, blob, "halation_img2img_source.png")).fullName;
+        initImageName = (await api.uploadImage(serverUrl, blob, `halation_img2img_source${tag}.png`)).fullName;
       }
 
-      status("Generating...");
       workflow = family.buildTxt2Img({
         positive: effectivePositive, negative,
         width: genSize.w, height: genSize.h,
@@ -556,97 +613,171 @@ export default function Halation() {
     }
 
     const { prompt_id } = await api.queuePrompt(serverUrl, workflow, clientIdRef.current);
-
-    // Real per-step progress from ComfyUI's WebSocket, when available — the
-    // time-based estimate below stays as a fallback until (or unless) it
-    // delivers a real value.
-    let wsHasData = false;
-    const closeProgressSocket = api.openProgressSocket(serverUrl, {
-      clientId: clientIdRef.current,
-      promptId: prompt_id,
-      onProgress: (value, max) => {
-        wsHasData = true;
-        setProgress(Math.min(99, (value / max) * 100));
-      },
-    });
-
-    let outputs;
-    try {
-      outputs = await api.pollForCompletion(serverUrl, prompt_id, {
-        steps,
-        onProgress: (pct) => { if (!wsHasData) setProgress(pct); },
-        signal: abortControllerRef.current.signal,
-      });
-    } finally {
-      closeProgressSocket();
-    }
-
-    console.log("[Halation] Generation outputs:", JSON.stringify(Object.keys(outputs)));
-    for (const [nodeId, out] of Object.entries(outputs)) {
-      if (out.images) console.log(`[Halation]   Node ${nodeId}: ${out.images.length} image(s) — ${out.images[0]?.filename}`);
-    }
-
     const { node: outputNode } = isInpaint ? family.outputNodes.inpaint : family.outputNodes.txt2img;
-    const imgs = api.findOutputImages(outputs, outputNode);
-    if (!imgs.length) throw new Error("No output image found");
-    const img = imgs[0];
-
-    const imageUrl = api.getImageUrl(serverUrl, img.filename, img.subfolder, img.type);
-    if (!isInpaint) {
-      // canvasSize will be synced by the currentImage useEffect
-      setCurrentImage(imageUrl);
-      setCurrentImageFilename(img.filename);
-    }
-    // Inpaint: result goes to history only — canvas image and mask are preserved
-    // so the user can re-run until satisfied, then pick a result from History.
-    const now = Date.now();
-    const entries = imgs.map((im) => ({
-      url: api.getImageUrl(serverUrl, im.filename, im.subfolder, im.type),
-      filename: im.filename, timestamp: now, seed: actualSeed, type: genType,
-      prompt: positive, negative, style, tabName,
+    updateTracked((t) => ({
+      ...t,
+      [prompt_id]: {
+        positive, negative, style, tabName, seed: actualSeed, type: genType,
+        isInpaint, outputNode, steps, submittedAt: Date.now(),
+      },
     }));
-    setGeneratedImages((prev) => {
-      const seen = new Set(prev.map((h) => h.url));
-      return [...entries.filter((e) => !seen.has(e.url)), ...prev];
-    });
-    if (!isInpaint) setBatchResults(entries);
-    if (isInpaint) setActiveTab("History");
-    return "Done!";
+    return prompt_id;
   }, [
     seed, steps, cfg, willInpaint, batchSize,
     serverUrl, genSize, unetName, clipName, vaeName,
     loras, outpaint, referenceMaxEdge,
     img2imgEnabled, img2imgSource, img2imgCrop, img2imgDenoise,
-    uploadCanvasAndMask,
+    uploadCanvasAndMask, updateTracked,
   ]);
 
-  // jobs: [{ positive, negative, style, tabName }] — run sequentially; Cancel
-  // stops the current one and skips the rest.
-  const runningRef = useRef(false); // synchronous re-entry guard (state lags a render)
+  // Keep the queue view fresh and file finished jobs. Polls /queue (fast while
+  // there is work, slow when idle); the WebSocket below kicks it on execution
+  // events so completions show up immediately instead of on the next tick.
+  useEffect(() => {
+    if (!connected) { setQueue((q) => (q.running.length || q.pending.length ? { running: [], pending: [] } : q)); return; }
+
+    let stopped = false, timer = null, busyNow = false, rerun = false;
+    const misses = new Map(); // promptId -> consecutive polls where it was in neither queue nor History
+    let wasRunning = null;
+
+    const finishJob = (meta, outcome) => {
+      if (outcome.state === "cancelled") { setStatusMsg("Cancelled"); return; }
+      if (outcome.state === "error") { setStatusMsg(`Error: ${outcome.error}`); return; }
+      const imgs = api.findOutputImages(outcome.outputs, meta.outputNode);
+      if (!imgs.length) { setStatusMsg("Error: No output image found"); return; }
+      const now = Date.now();
+      const entries = imgs.map((im) => ({
+        url: api.getImageUrl(serverUrl, im.filename, im.subfolder, im.type),
+        filename: im.filename, timestamp: now, seed: meta.seed, type: meta.type,
+        prompt: meta.positive, negative: meta.negative, style: meta.style, tabName: meta.tabName,
+      }));
+      setGeneratedImages((prev) => {
+        const seen = new Set(prev.map((h) => h.url));
+        return [...entries.filter((e) => !seen.has(e.url)), ...prev];
+      });
+      // Every result lands in History. Only the LAST job to finish takes over the
+      // canvas, so a long queue doesn't keep yanking the image you're looking at.
+      const isLast = Object.keys(trackedRef.current).length === 0;
+      if (!meta.isInpaint && isLast) {
+        setCurrentImage(entries[0].url); // canvasSize is synced by the currentImage effect
+        setCurrentImageFilename(entries[0].filename);
+        setBatchResults(entries);
+      }
+      // Inpaint: result goes to History only — canvas image and mask are preserved
+      // so the user can re-run until satisfied, then pick a result from History.
+      if (meta.isInpaint) setActiveTab("History");
+      setStatusMsg(isLast ? "Done!" : `Finished — ${meta.tabName}`);
+    };
+
+    const settle = async (q, fetchedAt) => {
+      const live = new Set([...q.running, ...q.pending].map((i) => i.promptId));
+      for (const [id, meta] of Object.entries(trackedRef.current)) {
+        if (live.has(id)) { misses.delete(id); continue; }
+        if (meta.submittedAt >= fetchedAt) continue; // queued after this snapshot was taken
+        let outcome = { state: "pending" };
+        try {
+          const entry = (await api.getHistory(serverUrl, id))[id];
+          if (entry) outcome = api.historyOutcome(entry);
+        } catch { /* transient — treated like "not in History yet" */ }
+        if (outcome.state === "pending") {
+          // Out of the queue but no result: either History is a beat behind, or the
+          // prompt was deleted before it ran. Give it a few polls, then drop it.
+          const n = (misses.get(id) ?? 0) + 1;
+          misses.set(id, n);
+          if (n >= 4) {
+            misses.delete(id);
+            updateTracked(({ [id]: _gone, ...rest }) => rest);
+            setStatusMsg("A queued prompt was removed");
+          }
+          continue;
+        }
+        misses.delete(id);
+        updateTracked(({ [id]: _gone, ...rest }) => rest);
+        finishJob(meta, outcome);
+      }
+    };
+
+    const tick = async () => {
+      if (busyNow) { rerun = true; return; }
+      busyNow = true; rerun = false;
+      let busy = Object.keys(trackedRef.current).length > 0;
+      try {
+        const fetchedAt = Date.now();
+        const q = await api.getQueue(serverUrl);
+        if (stopped) return;
+        setQueue((prev) => (JSON.stringify(prev) === JSON.stringify(q) ? prev : q));
+        busy = busy || q.running.length > 0 || q.pending.length > 0;
+
+        // A different one of our jobs started executing
+        const runId = q.running.find((i) => trackedRef.current[i.promptId])?.promptId ?? null;
+        runningIdRef.current = runId;
+        if (runId !== wasRunning) {
+          wasRunning = runId;
+          setProgress(0);
+          if (runId) {
+            const waiting = q.pending.length;
+            setStatusMsg(`Generating — ${trackedRef.current[runId].tabName}${waiting ? ` (${waiting} queued)` : ""}`);
+          }
+        }
+        await settle(q, fetchedAt);
+        busy = busy || Object.keys(trackedRef.current).length > 0;
+      } catch { /* server unreachable — the connection check handles reporting that */ }
+      busyNow = false;
+      if (!stopped) { clearTimeout(timer); timer = setTimeout(tick, rerun ? 0 : busy ? 1500 : 5000); }
+    };
+
+    kickQueueRef.current = () => {
+      if (stopped) return;
+      if (busyNow) rerun = true;
+      else { clearTimeout(timer); timer = setTimeout(tick, 0); }
+    };
+    tick();
+    return () => { stopped = true; clearTimeout(timer); kickQueueRef.current = null; };
+  }, [connected, serverUrl, updateTracked]);
+
+  // Real per-step progress + queue events from ComfyUI's WebSocket. Progress for
+  // the running job; any execution event refreshes the queue straight away.
+  useEffect(() => {
+    if (!connected) return;
+    const QUEUE_EVENTS = new Set(["status", "execution_start", "execution_success", "execution_error", "execution_interrupted"]);
+    return api.openQueueSocket(serverUrl, clientIdRef.current, (msg) => {
+      const p = api.progressFromMessage(msg);
+      if (p) {
+        const runId = runningIdRef.current;
+        if (runId && (p.promptId == null || p.promptId === runId)) setProgress(Math.min(99, (p.value / p.max) * 100));
+      } else if (QUEUE_EVENTS.has(msg.type)) {
+        kickQueueRef.current?.();
+      }
+    });
+  }, [connected, serverUrl]);
+
+  // jobs: [{ positive, negative, style, tabName }] — each is uploaded and added to
+  // ComfyUI's queue in order; they then run one after another on the server.
   const runJobs = useCallback(async (jobs) => {
-    if (generating || runningRef.current) return;
+    if (submittingRef.current) return; // a click is already mid-upload (double-click guard)
     if (!connected) { setStatusMsg("Not connected to ComfyUI"); return; }
     if (jobs.length === 0) { setStatusMsg("Enter a prompt first"); return; }
 
-    abortControllerRef.current = new AbortController();
-    runningRef.current = true;
-    setGenerating(true);
+    submittingRef.current = true;
+    setSubmitting(true);
+    let queued = 0;
     try {
-      let lastMsg = "";
       for (let i = 0; i < jobs.length; i++) {
-        if (abortControllerRef.current.signal.aborted) throw new DOMException("Cancelled", "AbortError");
         const job = jobs[i];
         recordPromptHistory(job);
         const prefix = jobs.length > 1 ? `[${i + 1}/${jobs.length}] ${job.tabName} — ` : "";
-        lastMsg = await runGeneration(job, prefix);
+        await submitGeneration(job, prefix);
+        queued++;
       }
-      setStatusMsg(jobs.length > 1 ? `Done — ${jobs.length} prompts generated` : lastMsg);
+      kickQueueRef.current?.();
+      setStatusMsg(queued > 1 ? `Queued ${queued} prompts` : "Queued");
     } catch (err) {
-      setStatusMsg(err.name === "AbortError" ? "Cancelled" : `Error: ${err.message}`);
+      setStatusMsg(queued > 0 ? `Queued ${queued}, then failed: ${err.message}` : `Error: ${err.message}`);
+      kickQueueRef.current?.();
     }
-    runningRef.current = false;
-    setGenerating(false);
-  }, [generating, connected, runGeneration, recordPromptHistory]);
+    submittingRef.current = false;
+    setSubmitting(false);
+  }, [connected, submitGeneration, recordPromptHistory]);
 
   const handleGenerate = useCallback(() => {
     runJobs(activePromptTab.positive.trim() ? [tabToJob(activePromptTab)] : []);
@@ -775,7 +906,7 @@ export default function Halation() {
         fontSize: 12, overflow: "hidden", userSelect: "none",
       }}
     >
-      <MenuBar connected={connected} onLoadImage={openLoadImageDialog} />
+      <MenuBar connected={connected} onLoadImage={openLoadImageDialog} onClearAll={handleClearAll} />
       <input
         ref={fileInputRef} type="file" accept="image/*" style={{ display: "none" }}
         onChange={(e) => { handleLoadLocalImage(e.target.files?.[0]); e.target.value = ""; }}
@@ -795,7 +926,7 @@ export default function Halation() {
           canAttachImage={!!currentImage}
           collapsed={chatCollapsed} setCollapsed={setChatCollapsed}
         />
-        <Toolbar activeTool={activeTool} setActiveTool={setActiveTool} onGenerate={handleGenerate} />
+        <Toolbar activeTool={activeTool} setActiveTool={setActiveTool} />
 
         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <Canvas
@@ -816,8 +947,8 @@ export default function Halation() {
           <PromptBar
             positive={positive} setPositive={setPositive}
             negative={negative} setNegative={setNegative} cfg={cfg}
-            onGenerate={handleGenerate} generating={generating}
-            generateLabel={!willInpaint ? "Generate" : hasMask ? "Inpaint" : "Outpaint"}
+            onGenerate={handleGenerate} submitting={submitting} queueCount={queue.running.length + queue.pending.length}
+            generateLabel={willInpaint ? "Inpaint" : "Generate"}
             selectedStyle={selectedStyle}
             promptTabs={promptTabs} activePromptTabId={activePromptTab.id}
             onSelectTab={selectPromptTab} onAddTab={() => addPromptTab()} onCloseTab={closePromptTab}
@@ -848,6 +979,8 @@ export default function Halation() {
           batchSize={batchSize} setBatchSize={setBatchSize}
           steps={steps} setSteps={setSteps} cfg={cfg} setCfg={setCfg}
           seed={seed} setSeed={setSeed}
+          queue={queue} tracked={tracked} queueProgress={progress}
+          onQueueCancel={handleQueueCancel} onQueueClear={handleClearPending}
           generatedImages={generatedImages} currentImage={currentImage}
           setCurrentImage={(url, filename) => { setCurrentImage(url); setCurrentImageFilename(filename ?? null); }}
           onUsePrompt={loadPromptIntoTab}
@@ -864,7 +997,7 @@ export default function Halation() {
         />
       </div>
 
-      <StatusBar statusMsg={statusMsg} canvasSize={canvasSize} activeTool={activeTool} zoom={zoom} />
+      <StatusBar statusMsg={statusMsg} canvasSize={canvasSize} activeTool={activeTool} zoom={zoom} queueRunning={queue.running.length} queuePending={queue.pending.length} />
 
       {cropEditorOpen && img2imgSource && (
         <CropEditor

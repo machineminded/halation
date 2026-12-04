@@ -3,6 +3,7 @@ import Icons from "./Icons";
 import { COLORS, labelStyle, inputStyle, sliderStyle, valStyle, dividerStyle, sectionHeaderStyle, selectStyle } from "../styles";
 import StylesPanel from "./StylesPanel";
 import { CropPreview } from "./CropEditor";
+import QueuePanel from "./QueuePanel";
 
 export default function ConfigPanel({
   // Tab state
@@ -29,6 +30,8 @@ export default function ConfigPanel({
   onUsePrompt,
   // Img2Img
   img2img,
+  // Queue
+  queue, tracked, queueProgress, onQueueCancel, onQueueClear,
 }) {
   const sideW = 260;
 
@@ -49,6 +52,7 @@ export default function ConfigPanel({
         {[
           { icon: Icons.Settings, label: "Config" },
           { icon: Icons.Styles, label: "Styles" },
+          { icon: Icons.Queue, label: "Queue", badge: queue.running.length + queue.pending.length },
           { icon: Icons.History, label: "History" },
         ].map((tab) => (
           <button
@@ -63,7 +67,7 @@ export default function ConfigPanel({
             }}
           >
             <tab.icon />
-            {tab.label}
+            <span>{tab.label}{tab.badge > 0 && <span style={{ color: COLORS.accent }}> {tab.badge}</span>}</span>
           </button>
         ))}
       </div>
@@ -90,6 +94,13 @@ export default function ConfigPanel({
 
         {activeTab === "Styles" && (
           <StylesPanel selectedStyle={selectedStyle} setSelectedStyle={setSelectedStyle} />
+        )}
+
+        {activeTab === "Queue" && (
+          <QueuePanel
+            queue={queue} tracked={tracked} progress={queueProgress}
+            onCancel={onQueueCancel} onClearPending={onQueueClear}
+          />
         )}
 
         {activeTab === "History" && (

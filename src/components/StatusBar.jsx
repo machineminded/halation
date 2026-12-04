@@ -1,6 +1,6 @@
 import { COLORS } from "../styles";
 
-export default function StatusBar({ statusMsg, canvasSize, activeTool, zoom }) {
+export default function StatusBar({ statusMsg, canvasSize, activeTool, zoom, queueRunning = 0, queuePending = 0 }) {
   return (
     <div
       style={{
@@ -18,6 +18,12 @@ export default function StatusBar({ statusMsg, canvasSize, activeTool, zoom }) {
     >
       <span>{statusMsg}</span>
       <div style={{ flex: 1 }} />
+      {(queueRunning > 0 || queuePending > 0) && (
+        <>
+          <span style={{ color: COLORS.accent }}>Queue: {queueRunning} running{queuePending > 0 ? `, ${queuePending} waiting` : ""}</span>
+          <span>|</span>
+        </>
+      )}
       <span>{canvasSize.w} × {canvasSize.h}</span>
       <span>|</span>
       <span>{activeTool.charAt(0).toUpperCase() + activeTool.slice(1)}</span>

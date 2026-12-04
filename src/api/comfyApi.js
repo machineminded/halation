@@ -25,46 +25,51 @@ export async function queuePrompt(serverUrl, workflow, clientId, { embedMetadata
 }
 
 /**
- * Open a WebSocket to ComfyUI and report real sampler progress for a given
- * prompt, so the UI's progress bar can track the same per-step callback that
- * drives ComfyUI's own console progress bar (instead of guessing from elapsed
- * time). Best-effort: any failure to connect is swallowed and results in a
- * no-op close() so callers never need to check availability — the caller's
- * own time-based estimate remains the fallback if no message ever arrives.
- *
- * Handles both current ComfyUI's "progress_state" (per-node dict) and the
- * older "progress" (single value/max) message shapes, since the exact
- * message format has changed across ComfyUI versions.
+ * Pull a sampler progress reading out of a ComfyUI WebSocket message, or null.
+ * Handles both current ComfyUI's "progress_state" (per-node dict) and the older
+ * "progress" (single value/max) shapes, since the format has changed across
+ * ComfyUI versions. promptId may be undefined on old servers.
  */
-export function openProgressSocket(serverUrl, { clientId, promptId, onProgress }) {
-  try {
-    const wsUrl = `${serverUrl.replace(/^http/, "ws")}/ws?clientId=${encodeURIComponent(clientId)}`;
-    const ws = new WebSocket(wsUrl);
-
-    ws.onmessage = (event) => {
-      if (typeof event.data !== "string") return; // binary preview-image frame — ignore
-      let msg;
-      try {
-        msg = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-
-      if (msg.type === "progress" && msg.data?.prompt_id === promptId) {
-        onProgress?.(msg.data.value, msg.data.max);
-      } else if (msg.type === "progress_state" && msg.data?.prompt_id === promptId) {
-        const running = Object.values(msg.data.nodes || {}).find(
-          (n) => n.state === "running" || n.value < n.max
-        );
-        if (running) onProgress?.(running.value, running.max);
-      }
-    };
-    ws.onerror = () => {}; // swallow — fallback estimate covers this
-
-    return () => ws.close();
-  } catch {
-    return () => {};
+export function progressFromMessage(msg) {
+  if (msg?.type === "progress" && msg.data?.max) {
+    return { promptId: msg.data.prompt_id, value: msg.data.value, max: msg.data.max };
   }
+  if (msg?.type === "progress_state") {
+    const running = Object.values(msg.data?.nodes || {}).find((n) => n.state === "running" || n.value < n.max);
+    if (running?.max) return { promptId: msg.data.prompt_id, value: running.value, max: running.max };
+  }
+  return null;
+}
+
+/**
+ * Keep a WebSocket open to ComfyUI for this client ID and hand every JSON
+ * message to onMessage (real sampler progress, queue status, execution events).
+ * Best-effort: failures never throw, and it reconnects on its own — callers
+ * fall back to polling when no messages arrive. Returns a close() function.
+ */
+export function openQueueSocket(serverUrl, clientId, onMessage) {
+  let ws = null;
+  let closed = false;
+  let retry = null;
+  const connect = () => {
+    try {
+      ws = new WebSocket(`${serverUrl.replace(/^http/, "ws")}/ws?clientId=${encodeURIComponent(clientId)}`);
+      ws.onmessage = (event) => {
+        if (typeof event.data !== "string") return; // binary preview-image frame — ignore
+        try { onMessage(JSON.parse(event.data)); } catch { /* malformed frame */ }
+      };
+      ws.onclose = () => { if (!closed) retry = setTimeout(connect, 3000); };
+      ws.onerror = () => {}; // onclose follows and retries
+    } catch {
+      if (!closed) retry = setTimeout(connect, 3000);
+    }
+  };
+  connect();
+  return () => {
+    closed = true;
+    clearTimeout(retry);
+    try { ws?.close(); } catch { /* already closed */ }
+  };
 }
 
 export async function getHistory(serverUrl, promptId) {
@@ -161,6 +166,58 @@ export async function cancelPrompt(serverUrl, promptId) {
 }
 
 /**
+ * Current ComfyUI queue, normalized: { running: [item], pending: [item] } with
+ * item = { number, promptId, kind: "image" | "chat" | "other", text }.
+ * kind/text are read off the prompt graph so jobs from ComfyUI's own UI (or the
+ * chat pane) can be labelled too.
+ */
+export async function getQueue(serverUrl) {
+  const res = await fetch(`${serverUrl}/queue`);
+  if (!res.ok) throw new Error(`ComfyUI error: ${res.status}`);
+  const data = await res.json();
+  const norm = ([number, promptId, graph]) => {
+    const nodes = Object.values(graph || {});
+    const kind = nodes.some((n) => n.class_type === "LoadedLLMAgent") ? "chat"
+      : nodes.some((n) => n.class_type === "SaveImage" || n.class_type === "PreviewImage") ? "image"
+      : "other";
+    const text = nodes.find((n) => n.class_type === "CLIPTextEncode" && typeof n.inputs?.text === "string")?.inputs.text ?? "";
+    return { number, promptId, kind, text };
+  };
+  return {
+    running: (data.queue_running || []).map(norm),
+    pending: (data.queue_pending || []).map(norm),
+  };
+}
+
+/** Drop every pending (not yet running) prompt from the queue. The running one is untouched. */
+export async function clearPending(serverUrl) {
+  await fetch(`${serverUrl}/queue`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clear: true }),
+  });
+}
+
+/**
+ * Interpret a /history entry: { state: "pending" } while there is nothing
+ * conclusive yet, otherwise "cancelled", "error" (with .error text) or
+ * "success" (with .outputs).
+ */
+export function historyOutcome(entry) {
+  const messages = entry?.status?.messages ?? [];
+  if (messages.some((m) => m[0] === "execution_interrupted")) return { state: "cancelled" };
+  if (entry?.status?.status_str === "error") {
+    const errMsg = messages.find((m) => m[0] === "execution_error");
+    if (errMsg) {
+      console.error("[Halation] Execution error:", JSON.stringify(errMsg[1]));
+      return { state: "error", error: `ComfyUI execution error on node ${errMsg[1]?.node_id}: ${errMsg[1]?.exception_type} — ${errMsg[1]?.exception_message}` };
+    }
+  }
+  if (entry?.outputs && Object.keys(entry.outputs).length > 0) return { state: "success", outputs: entry.outputs };
+  return { state: "pending" };
+}
+
+/**
  * Poll /history/{promptId} until outputs appear.
  * Calls onProgress(0-100) during polling and returns the outputs object.
  * Pass an AbortSignal via `signal` to cancel polling (e.g. when the user
@@ -182,26 +239,13 @@ export async function pollForCompletion(serverUrl, promptId, { steps = 8, maxAtt
       const history = await getHistory(serverUrl, promptId);
       const entry = history[promptId];
       if (entry) {
-        const messages = entry.status?.messages ?? [];
-
-        // Detect external cancellation (interrupted from ComfyUI or by our interrupt call)
-        if (messages.some((m) => m[0] === "execution_interrupted")) {
-          throw new DOMException("Cancelled", "AbortError");
-        }
-
-        // Detect execution errors
-        if (entry.status?.status_str === "error") {
-          const errMsg = messages.find((m) => m[0] === "execution_error");
-          if (errMsg) {
-            console.error("[Halation] Execution error:", JSON.stringify(errMsg[1]));
-            throw new Error(`ComfyUI execution error on node ${errMsg[1]?.node_id}: ${errMsg[1]?.exception_type} — ${errMsg[1]?.exception_message}`);
-          }
-        }
-
-        if (entry.outputs && Object.keys(entry.outputs).length > 0) {
+        const outcome = historyOutcome(entry);
+        if (outcome.state === "cancelled") throw new DOMException("Cancelled", "AbortError");
+        if (outcome.state === "error") throw new Error(outcome.error);
+        if (outcome.state === "success") {
           onProgress?.(100);
-          console.log("[Halation] Poll complete. Output nodes:", Object.keys(entry.outputs));
-          return entry.outputs;
+          console.log("[Halation] Poll complete. Output nodes:", Object.keys(outcome.outputs));
+          return outcome.outputs;
         }
       }
     } catch (e) {

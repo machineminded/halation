@@ -8,7 +8,7 @@ const tools = [
 
 export { tools };
 
-export default function Toolbar({ activeTool, setActiveTool, onGenerate }) {
+export default function Toolbar({ activeTool, setActiveTool }) {
   const toolbarW = 44;
 
   return (
@@ -46,25 +46,6 @@ export default function Toolbar({ activeTool, setActiveTool, onGenerate }) {
           </button>
         );
       })}
-
-      <div style={{ height: 1, width: 24, background: COLORS.border, margin: "6px 0" }} />
-
-      <button
-        title="Generate"
-        onClick={onGenerate}
-        style={{
-          width: 34, height: 34,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          border: "none", borderRadius: 4, cursor: "pointer",
-          background: "transparent",
-          color: COLORS.accent,
-          transition: "all 0.15s",
-        }}
-        onMouseEnter={(e) => (e.currentTarget.style.background = "#ffffff08")}
-        onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-      >
-        <Icons.Generate />
-      </button>
     </div>
   );
 }
