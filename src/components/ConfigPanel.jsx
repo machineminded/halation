@@ -308,9 +308,9 @@ function HistoryTab({ generatedImages, currentImage, setCurrentImage, onUsePromp
           <span style={{ color: COLORS.textDimmer, fontSize: 10 }}>Enter a prompt and click Generate.</span>
         </div>
       ) : (
-        generatedImages.map((img, i) => (
+        generatedImages.map((img) => (
           <div
-            key={i}
+            key={img.url}
             onClick={() => setCurrentImage(img.url, img.filename)}
             style={{
               background: currentImage === img.url ? "#33ff6615" : COLORS.bgDarker,

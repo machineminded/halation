@@ -2,18 +2,13 @@ import Icons from "./Icons";
 import { COLORS } from "../styles";
 
 const tools = [
-  { id: "pointer", icon: Icons.Pointer, label: "Select (V)", shortcut: "v" },
-  { id: "move", icon: Icons.Move, label: "Move (M)", shortcut: "m" },
-  { id: "brush", icon: Icons.Brush, label: "Brush (B)", shortcut: "b" },
-  { id: "eraser", icon: Icons.Eraser, label: "Eraser (E)", shortcut: "e" },
+  { id: "move", icon: Icons.Move, label: "Move (V)", shortcut: "v" },
   { id: "inpaint", icon: Icons.Inpaint, label: "Inpaint Mask (I)", shortcut: "i" },
-  { id: "crop", icon: Icons.Crop, label: "Crop (C)", shortcut: "c" },
-  { id: "zoom", icon: Icons.ZoomIn, label: "Zoom (Z)", shortcut: "z" },
 ];
 
 export { tools };
 
-export default function Toolbar({ activeTool, setActiveTool, onGenerate, disabledTools = [] }) {
+export default function Toolbar({ activeTool, setActiveTool, onGenerate }) {
   const toolbarW = 44;
 
   return (
@@ -31,24 +26,21 @@ export default function Toolbar({ activeTool, setActiveTool, onGenerate, disable
       }}
     >
       {tools.map((t) => {
-        const disabled = disabledTools.includes(t.id);
         return (
           <button
             key={t.id}
-            title={disabled ? `${t.label} — not supported for this model` : t.label}
-            onClick={() => !disabled && setActiveTool(t.id)}
-            disabled={disabled}
+            title={t.label}
+            onClick={() => setActiveTool(t.id)}
             style={{
               width: 34, height: 34,
               display: "flex", alignItems: "center", justifyContent: "center",
-              border: "none", borderRadius: 4, cursor: disabled ? "not-allowed" : "pointer",
+              border: "none", borderRadius: 4, cursor: "pointer",
               background: activeTool === t.id ? "#33ff6622" : "transparent",
-              color: disabled ? "#444" : activeTool === t.id ? COLORS.accent : "#777",
-              opacity: disabled ? 0.5 : 1,
+              color: activeTool === t.id ? COLORS.accent : "#777",
               transition: "all 0.15s",
             }}
-            onMouseEnter={(e) => { if (activeTool !== t.id && !disabled) e.currentTarget.style.background = "#ffffff08"; }}
-            onMouseLeave={(e) => { if (activeTool !== t.id && !disabled) e.currentTarget.style.background = "transparent"; }}
+            onMouseEnter={(e) => { if (activeTool !== t.id) e.currentTarget.style.background = "#ffffff08"; }}
+            onMouseLeave={(e) => { if (activeTool !== t.id) e.currentTarget.style.background = "transparent"; }}
           >
             <t.icon />
           </button>

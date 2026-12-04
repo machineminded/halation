@@ -74,7 +74,7 @@ export default function Halation() {
   const [checking, setChecking] = useState(false);
 
   // ---- Tools ----
-  const [activeTool, setActiveTool] = useState("pointer");
+  const [activeTool, setActiveTool] = useState("move");
 
   // ---- Prompt tabs (each holds its own prompts + style; workflow settings are shared) ----
   const [promptTabState, setPromptTabState] = useState(loadPromptTabs);
@@ -605,7 +605,10 @@ export default function Halation() {
       filename: im.filename, timestamp: now, seed: actualSeed, type: genType,
       prompt: positive, negative, style, tabName,
     }));
-    setGeneratedImages((prev) => [...entries, ...prev]);
+    setGeneratedImages((prev) => {
+      const seen = new Set(prev.map((h) => h.url));
+      return [...entries.filter((e) => !seen.has(e.url)), ...prev];
+    });
     if (!isInpaint) setBatchResults(entries);
     if (isInpaint) setActiveTab("History");
     return "Done!";
@@ -619,12 +622,14 @@ export default function Halation() {
 
   // jobs: [{ positive, negative, style, tabName }] — run sequentially; Cancel
   // stops the current one and skips the rest.
+  const runningRef = useRef(false); // synchronous re-entry guard (state lags a render)
   const runJobs = useCallback(async (jobs) => {
-    if (generating) return;
+    if (generating || runningRef.current) return;
     if (!connected) { setStatusMsg("Not connected to ComfyUI"); return; }
     if (jobs.length === 0) { setStatusMsg("Enter a prompt first"); return; }
 
     abortControllerRef.current = new AbortController();
+    runningRef.current = true;
     setGenerating(true);
     try {
       let lastMsg = "";
@@ -639,6 +644,7 @@ export default function Halation() {
     } catch (err) {
       setStatusMsg(err.name === "AbortError" ? "Cancelled" : `Error: ${err.message}`);
     }
+    runningRef.current = false;
     setGenerating(false);
   }, [generating, connected, runGeneration, recordPromptHistory]);
 
