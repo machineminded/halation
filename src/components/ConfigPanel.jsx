@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Icons from "./Icons";
 import { COLORS, labelStyle, inputStyle, sliderStyle, valStyle, dividerStyle, sectionHeaderStyle, selectStyle } from "../styles";
-import { MODEL_FAMILIES } from "../workflows";
 import StylesPanel from "./StylesPanel";
 import { CropPreview } from "./CropEditor";
 
@@ -10,8 +9,8 @@ export default function ConfigPanel({
   activeTab, setActiveTab,
   // Connection
   serverUrl, setServerUrl, connected, checking, onCheckConnection,
-  // Model family (strategy pattern)
-  modelFamilyId, setModelFamilyId, family,
+  // Model family (Krea2) — slot count, canvas sizes
+  family,
   // Model
   unetName, setUnetName, clipName, setClipName, vaeName, setVaeName,
   // LoRA
@@ -20,15 +19,12 @@ export default function ConfigPanel({
   // Model lists
   availableUnets, availableClips, availableVaes,
   // Sampling
-  genSize, setGenSize, steps, setSteps, cfg, setCfg,
-  shift, setShift, betaAlpha, setBetaAlpha, betaBeta, setBetaBeta,
+  genSize, setGenSize, batchSize, setBatchSize, steps, setSteps, cfg, setCfg,
   seed, setSeed,
   // Styles
   selectedStyle, setSelectedStyle,
   // History
   generatedImages, currentImage, setCurrentImage,
-  // Inpaint context preview
-  contextImageUrl,
   // Reuse a generated image's prompt in the active prompt tab
   onUsePrompt,
   // Img2Img
@@ -77,7 +73,7 @@ export default function ConfigPanel({
           <ConfigTab
             serverUrl={serverUrl} setServerUrl={setServerUrl}
             connected={connected} checking={checking} onCheckConnection={onCheckConnection}
-            modelFamilyId={modelFamilyId} setModelFamilyId={setModelFamilyId} family={family}
+            family={family}
             unetName={unetName} setUnetName={setUnetName}
             clipName={clipName} setClipName={setClipName}
             vaeName={vaeName} setVaeName={setVaeName}
@@ -85,10 +81,8 @@ export default function ConfigPanel({
             availableLoras={availableLoras}
             availableUnets={availableUnets} availableClips={availableClips} availableVaes={availableVaes}
             genSize={genSize} setGenSize={setGenSize}
+            batchSize={batchSize} setBatchSize={setBatchSize}
             steps={steps} setSteps={setSteps} cfg={cfg} setCfg={setCfg}
-            shift={shift} setShift={setShift}
-            betaAlpha={betaAlpha} setBetaAlpha={setBetaAlpha}
-            betaBeta={betaBeta} setBetaBeta={setBetaBeta}
             seed={seed} setSeed={setSeed}
             img2img={img2img}
           />
@@ -103,7 +97,6 @@ export default function ConfigPanel({
             generatedImages={generatedImages}
             currentImage={currentImage}
             setCurrentImage={setCurrentImage}
-            contextImageUrl={contextImageUrl}
             onUsePrompt={onUsePrompt}
           />
         )}
@@ -115,18 +108,15 @@ export default function ConfigPanel({
 // ---------- Config Tab ----------
 function ConfigTab({
   serverUrl, setServerUrl, connected, checking, onCheckConnection,
-  modelFamilyId, setModelFamilyId, family,
+  family,
   unetName, setUnetName, clipName, setClipName, vaeName, setVaeName,
   loras, setLoraName, setLoraStrength,
   availableLoras, availableUnets, availableClips, availableVaes,
-  genSize, setGenSize,
-  steps, setSteps, cfg, setCfg, shift, setShift,
-  betaAlpha, setBetaAlpha, betaBeta, setBetaBeta,
+  genSize, setGenSize, batchSize, setBatchSize,
+  steps, setSteps, cfg, setCfg,
   seed, setSeed,
   img2img,
 }) {
-  const isChroma = family.id === "chroma";
-
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {/* Connection */}
@@ -144,20 +134,6 @@ function ConfigTab({
             {checking ? "..." : "Test"}
           </button>
         </div>
-      </div>
-
-      <div style={dividerStyle} />
-
-      {/* Model Family */}
-      <div>
-        <label style={labelStyle}>Model Family</label>
-        <select
-          value={modelFamilyId}
-          onChange={(e) => setModelFamilyId(e.target.value)}
-          style={selectStyle}
-        >
-          {Object.values(MODEL_FAMILIES).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-        </select>
       </div>
 
       <div style={dividerStyle} />
@@ -199,30 +175,29 @@ function ConfigTab({
       <div>
         <label style={labelStyle}>Generation Size</label>
         <select
-          value={`${genSize.w}x${genSize.h}`}
-          onChange={(e) => { const [w, h] = e.target.value.split("x").map(Number); setGenSize({ label: `${w} × ${h}`, w, h }); }}
+          value={family.canvasSizes.some((s) => s.w === genSize.w && s.h === genSize.h) ? `${genSize.w}x${genSize.h}` : "custom"}
+          onChange={(e) => {
+            if (e.target.value === "custom") return;
+            const [w, h] = e.target.value.split("x").map(Number); setGenSize({ label: `${w} × ${h}`, w, h });
+          }}
           style={selectStyle}
         >
           {family.canvasSizes.map((s) => <option key={s.label} value={`${s.w}x${s.h}`}>{s.label}</option>)}
+          <option value="custom">Custom</option>
         </select>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
+          <DimInput value={genSize.w} onCommit={(w) => setGenSize({ label: `${w} × ${genSize.h}`, w, h: genSize.h })} />
+          <span style={{ color: COLORS.textDimmer, fontSize: 11 }}>×</span>
+          <DimInput value={genSize.h} onCommit={(h) => setGenSize({ label: `${genSize.w} × ${h}`, w: genSize.w, h })} />
+        </div>
       </div>
 
-      {family.supportsImg2Img && <Img2ImgSection img2img={img2img} genSize={genSize} />}
+      <SliderRow label="Batch Size" value={batchSize} onChange={setBatchSize} min={1} max={8} step={1} />
+
+      <Img2ImgSection img2img={img2img} genSize={genSize} />
 
       <SliderRow label="Steps" value={steps} onChange={setSteps} min={1} max={80} step={1} />
       <SliderRow label="CFG" value={cfg} onChange={setCfg} min={0} max={20} step={0.5} decimals={1} />
-      {isChroma && (
-        <SliderRow label="Flow Shift" value={shift} onChange={setShift} min={0} max={10} step={0.1} decimals={1} />
-      )}
-
-      {isChroma && (
-        <>
-          <div style={dividerStyle} />
-          <div style={sectionHeaderStyle}>Beta Scheduler</div>
-          <SliderRow label="Alpha" value={betaAlpha} onChange={setBetaAlpha} min={0.01} max={2} step={0.01} decimals={2} />
-          <SliderRow label="Beta" value={betaBeta} onChange={setBetaBeta} min={0.01} max={2} step={0.01} decimals={2} />
-        </>
-      )}
 
       {/* Seed */}
       <div>
@@ -231,6 +206,26 @@ function ConfigTab({
           style={{ ...inputStyle, width: "100%", marginTop: 4, boxSizing: "border-box" }} />
       </div>
     </div>
+  );
+}
+
+// Width/height field: edits freely, commits on blur/Enter snapped to a multiple
+// of 16 within 64–4096.
+function DimInput({ value, onCommit }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const commit = () => {
+    const n = Math.round(Number(draft) / 16) * 16;
+    if (!Number.isFinite(n) || n <= 0) { setDraft(String(value)); return; }
+    const v = Math.min(4096, Math.max(64, n));
+    setDraft(String(v));
+    if (v !== value) onCommit(v);
+  };
+  return (
+    <input type="number" step={16} min={64} max={4096} value={draft}
+      onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      style={{ ...inputStyle, flex: 1, minWidth: 0, boxSizing: "border-box" }} />
   );
 }
 
@@ -249,8 +244,8 @@ function Img2ImgSection({ img2img, genSize }) {
   return (
     <div style={{
       display: "flex", flexDirection: "column", gap: 8, padding: 8, borderRadius: 6,
-      border: `1px solid ${enabled ? "#a78bfa44" : COLORS.border}`,
-      background: enabled ? "#a78bfa0a" : "transparent",
+      border: `1px solid ${enabled ? "#33ff6644" : COLORS.border}`,
+      background: enabled ? "#33ff660a" : "transparent",
     }}>
       <label style={{ ...labelStyle, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)}
@@ -303,28 +298,9 @@ async function downloadImage(url, filename) {
   URL.revokeObjectURL(blobUrl);
 }
 
-function HistoryTab({ generatedImages, currentImage, setCurrentImage, contextImageUrl, onUsePrompt }) {
+function HistoryTab({ generatedImages, currentImage, setCurrentImage, onUsePrompt }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {/* Context image preview */}
-      {contextImageUrl && (
-        <>
-          <div style={sectionHeaderStyle}>Inpaint Context</div>
-          <div style={{
-            background: COLORS.bgDarker, border: `1px solid ${COLORS.border}`,
-            borderRadius: 6, padding: 6, marginBottom: 4,
-          }}>
-            <img src={contextImageUrl} alt="context" style={{
-              width: "100%", borderRadius: 4, display: "block",
-            }} />
-            <div style={{ fontSize: 9, color: COLORS.textDimmest, marginTop: 4 }}>
-              Cropped region that will be inpainted
-            </div>
-          </div>
-          <div style={dividerStyle} />
-        </>
-      )}
-
       <div style={sectionHeaderStyle}>Generated</div>
       {generatedImages.length === 0 ? (
         <div style={{ color: COLORS.textDimmest, fontSize: 11, textAlign: "center", padding: 20 }}>
@@ -337,8 +313,8 @@ function HistoryTab({ generatedImages, currentImage, setCurrentImage, contextIma
             key={i}
             onClick={() => setCurrentImage(img.url, img.filename)}
             style={{
-              background: currentImage === img.url ? "#a78bfa15" : COLORS.bgDarker,
-              border: `1px solid ${currentImage === img.url ? "#a78bfa44" : COLORS.border}`,
+              background: currentImage === img.url ? "#33ff6615" : COLORS.bgDarker,
+              border: `1px solid ${currentImage === img.url ? "#33ff6644" : COLORS.border}`,
               borderRadius: 6, padding: 6, cursor: "pointer", transition: "all 0.15s",
             }}
           >
@@ -351,7 +327,7 @@ function HistoryTab({ generatedImages, currentImage, setCurrentImage, contextIma
             <div style={{ fontSize: 9, color: COLORS.textDimmest, marginTop: 2, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {img.tabName ? `${img.tabName} · ` : ""}
-                {img.type === "inpaint" ? "Inpaint" : img.type === "upscale" ? "Upscale" : img.type === "img2img" ? "img2img" : "txt2img"} · Seed: {img.seed}
+                {img.type === "inpaint" ? "Inpaint" : img.type === "img2img" ? "img2img" : "txt2img"} · Seed: {img.seed}
               </span>
               <span style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
                 <button
@@ -568,7 +544,7 @@ function SearchableOption({ label, selected, onClick }) {
       style={{
         padding: "6px 10px", fontSize: 11, cursor: "pointer",
         color: selected ? COLORS.accent : COLORS.text,
-        background: selected ? "#a78bfa15" : "transparent",
+        background: selected ? "#33ff6615" : "transparent",
         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
       }}
       onMouseEnter={(e) => { if (!selected) e.currentTarget.style.background = "#ffffff08"; }}

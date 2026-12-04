@@ -1,19 +1,5 @@
 export const COMFYUI_DEFAULT = "http://127.0.0.1:8188";
 
-export const CANVAS_SIZES = [
-  { label: "1024 × 1024",           w: 1024, h: 1024 },
-  { label: "896 × 1152 — Portrait",  w: 896,  h: 1152 },
-  { label: "1152 × 896 — Landscape", w: 1152, h: 896  },
-  { label: "832 × 1216 — Portrait",  w: 832,  h: 1216 },
-  { label: "1216 × 832 — Landscape", w: 1216, h: 832  },
-  { label: "768 × 1344 — Portrait",  w: 768,  h: 1344 },
-  { label: "1344 × 768 — Landscape", w: 1344, h: 768  },
-  { label: "1024 × 1536 — Portrait", w: 1024, h: 1536 },
-  { label: "1536 × 1024 — Landscape",w: 1536, h: 1024 },
-];
-
-export const DEFAULT_CANVAS_INDEX = 7; // 1024×1536 Portrait
-
 // Krea2's own native training resolution tops out around 1024px (~1MP); ComfyUI's
 // official Krea-2 workflow documents support up to ~2MP ("2K"). Real-world testing
 // found ~2-3MP gives noticeably better results without needing an upscale pass,
@@ -37,35 +23,38 @@ export const KREA2_CANVAS_SIZES = [
 
 export const KREA2_DEFAULT_CANVAS_INDEX = 9; // 1440×2080 Portrait (~3MP sweet spot)
 
-export const DEFAULTS = {
-  steps: 8,
-  cfg: 1.0,
-  shift: 1.0,
-  betaAlpha: 0.45,
-  betaBeta: 0.45,
-  unetName: "Chroma1-HD-Flash.safetensors",
-  clipName: "t5xxl_fp8_e4m3fn_scaled.safetensors",
-  vaeName: "ae.safetensors",
-  inpaintDenoise: 0.5,
-  inpaintContextExtend: 1.0,
-  inpaintShift: 3.0,
-  brushSize: 40,
-  // Upscale
-  upscaleBy: 2,
-  upscaleTileWidth: 1024,
-  upscaleTileHeight: 1024,
-  upscaleDenoise: 0.4,
-  upscaleModelName: "4x_NMKD-Siax_200k.pth",
+// Text encoder shared by every workflow (txt2img, img2img, inpaint, chat).
+export const TEXT_ENCODER = "qwen3-vl-4b-heretic_int8.safetensors";
+
+// Required by the AnyPaint inpaint graph. It is always applied there, on top of
+// the user's LoRA slots, and is hidden from the LoRA pickers.
+export const INPAINT_LORA = { name: "krea2_anypaint_rank32.safetensors", strength: 1.0 };
+
+// LLM chat pane — sampling values from workflow-refs/llm-chat.json. The system
+// prompt is deliberately generic; task-specific instructions come from chat
+// skills (src/data/chatSkills.json) loaded with /skill-name.
+export const CHAT_DEFAULTS = {
+  clipName: TEXT_ENCODER,
+  systemPrompt: "You are a helpful assistant.",
+  maxSteps: 6,
+  maxLength: 8192,
+  temperature: 0.7,
+  maxImageSize: 1024,
 };
 
+// AnyPaint outpainting: pixels to add on each side of the canvas image.
+export const NO_OUTPAINT = { left: 0, top: 0, right: 0, bottom: 0 };
+
+// Loaded into the LoRA 1 slot at startup (4-step distillation LoRA, pairs with steps: 4)
+export const DEFAULT_LORA_1 = "4-steps-dmd-lora.safetensors";
+
 export const KREA2_DEFAULTS = {
-  steps: 8,
+  steps: 4,
   cfg: 1.0,
-  unetName: "Krea2_Turbo_convrot_int8mixed-extra.safetensors",
-  clipName: "qwen3vl_4b_fp8_scaled.safetensors",
+  unetName: "kromafine_v1_turbo-int8convrot.safetensors",
+  clipName: TEXT_ENCODER,
   vaeName: "wan_2.1_vae.safetensors",
-  inpaintDenoise: 0.35,
-  inpaintContextExtend: 2.0,
   img2imgDenoise: 0.75,
   brushSize: 40,
+  referenceMaxEdge: 384, // AnyPaint's reference_max_edge
 };

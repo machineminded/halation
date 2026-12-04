@@ -49,8 +49,68 @@
           "prompt": "iPhone front camera aesthetic, slightly wide angle distortion, digital noise in shadows, slight HDR overexposure, muted warm color grading, casual candid feel"
         },
         {
+          "name": "iPhone Mirror Selfie",
+          "prompt": "iPhone rear camera mirror selfie, phone held in front of face, slightly wide angle distortion, bathroom or bedroom mirror, mixed indoor lighting, slight HDR, casual candid feel, everyday snapshot"
+        },
+        {
           "name": "iPhone Night Mode",
           "prompt": "iPhone Night Mode, boosted shadows, slight color noise, warm lamp light bleeding, casual late night feel"
+        },
+        {
+          "name": "iPhone Night Flash Selfie",
+          "prompt": "iPhone front camera selfie at night, direct flash, harsh highlights on skin, dark background falloff, slight color noise, red-tinted ambient light, casual late night party feel"
+        },
+        {
+          "name": "Street Candid",
+          "prompt": "Fujifilm X100V, 35mm f/2, candid street photography, natural available light, slight motion, documentary feel, true-to-life colors"
+        },
+        {
+          "name": "Golden Hour Portrait",
+          "prompt": "Canon EOS R5, 85mm f/1.2, backlit golden hour sun, warm rim light, creamy bokeh, soft glow, natural skin tones"
+        },
+        {
+          "name": "Studio Strobe Portrait",
+          "prompt": "Nikon Z9, 105mm f/2.8, large softbox key light, subtle fill, clean seamless backdrop, razor-sharp eyes, retouched high-end portrait"
+        },
+        {
+          "name": "Telephoto Sports",
+          "prompt": "Sony A1, 400mm f/2.8, fast shutter freezing action, compressed background, vivid stadium light, tack-sharp subject, dynamic composition"
+        },
+        {
+          "name": "Wildlife Telephoto",
+          "prompt": "Nikon Z8, 600mm f/4, natural habitat, soft morning light, fine fur and feather detail, shallow depth of field, nature documentary quality"
+        },
+        {
+          "name": "Drone Aerial",
+          "prompt": "DJI Mavic 3 aerial photograph, high altitude top-down view, crisp landscape detail, wide dynamic range, clear atmosphere"
+        },
+        {
+          "name": "Long Exposure Landscape",
+          "prompt": "Sony A7R V, 16-35mm f/8, tripod, long exposure, silky water and streaking clouds, deep depth of field, dramatic sky, rich detail"
+        },
+        {
+          "name": "Astrophotography",
+          "prompt": "Nikon Z6 II, 14mm f/1.8, tracked 30 second exposure, dark sky, vivid Milky Way core, sharp stars, faint foreground lit by starlight"
+        },
+        {
+          "name": "Macro",
+          "prompt": "Canon RF 100mm f/2.8 macro, extreme close-up, focus-stacked fine detail, soft diffused light, creamy background blur, true-to-life color"
+        },
+        {
+          "name": "Architectural",
+          "prompt": "Canon TS-E 24mm f/3.5 tilt-shift, straight verticals, blue hour, balanced interior and exterior light, crisp clean lines, wide dynamic range"
+        },
+        {
+          "name": "Flash Party Snapshot",
+          "prompt": "compact digital camera, direct on-camera flash, harsh falloff, red-eye free, candid nightlife snapshot, slightly overexposed highlights, casual 2000s feel"
+        },
+        {
+          "name": "Smartphone Portrait Mode",
+          "prompt": "smartphone portrait mode, computational HDR, artificial background blur, bright even exposure, slightly oversharpened, casual social media look"
+        },
+        {
+          "name": "Cinematic Digital",
+          "prompt": "ARRI Alexa Mini LF, anamorphic lens, shallow depth of field, teal and orange grade, soft highlight rolloff, subtle halation, cinematic still frame"
         }
       ],
       "product": [
@@ -130,62 +190,6 @@
         }
       ]
     },
-    "illustration": {
-      "print": [
-        {
-          "name": "Risograph",
-          "prompt": "risograph print aesthetic, limited two or three color palette, slight misregistration, halftone texture, flat graphic shapes, indie zine feel"
-        },
-        {
-          "name": "Screen Print",
-          "prompt": "screen print aesthetic, bold flat colors, slight ink texture, limited palette, graphic poster feel"
-        },
-        {
-          "name": "Vintage Poster",
-          "prompt": "vintage travel poster style, bold flat colors, art deco typography influence, clean graphic shapes, retro commercial illustration"
-        },
-        {
-          "name": "Woodblock Print",
-          "prompt": "Japanese woodblock print style, bold outlines, flat color fills, visible wood grain texture, ukiyo-e inspired"
-        }
-      ],
-      "digital": [
-        {
-          "name": "Concept Art",
-          "prompt": "professional concept art, detailed environment painting, cinematic lighting, matte painting aesthetic, game or film production art style"
-        },
-        {
-          "name": "Lo-Fi Illustration",
-          "prompt": "lo-fi digital illustration, soft muted colors, simple flat shapes, cozy warm tones, indie game art aesthetic"
-        },
-        {
-          "name": "Vaporwave",
-          "prompt": "vaporwave aesthetic, neon pink and cyan palette, retro 80s computer graphics, grid lines, glitch texture, surreal digital art"
-        }
-      ]
-    },
-    "fine_art": [
-      {
-        "name": "Oil Painting",
-        "prompt": "oil painting, visible brushwork, rich deep colors, classical lighting, canvas texture, Old Masters inspired"
-      },
-      {
-        "name": "Watercolor",
-        "prompt": "watercolor painting, soft wet edges, transparent washes, white paper showing through, loose expressive brushwork"
-      },
-      {
-        "name": "Charcoal Sketch",
-        "prompt": "charcoal sketch, rough textured strokes, smudged shading, high contrast, paper grain visible, expressive gestural marks"
-      },
-      {
-        "name": "Art Nouveau",
-        "prompt": "Art Nouveau illustration style, flowing organic lines, decorative floral motifs, muted jewel tones, flat graphic aesthetic, Alphonse Mucha inspired"
-      },
-      {
-        "name": "Art Deco",
-        "prompt": "Art Deco style, bold geometric shapes, gold and black palette, symmetrical composition, sleek streamlined aesthetic, 1920s luxury feel"
-      }
-    ],
     "cinema": [
       {
         "name": "Film Noir",
@@ -202,24 +206,6 @@
       {
         "name": "Sci-Fi Laboratory",
         "prompt": "dimly lit sci-fi laboratory, Sony A7R IV, 24mm f/1.8, glowing monitors, cable bundles, luminescent fluid in clear hoses, cold blue and green ambient light, atmospheric haze, cinematic color grading"
-      }
-    ],
-    "game": [
-      {
-        "name": "Pixel Art",
-        "prompt": "pixel art style, 16-bit SNES era, limited color palette, crisp pixel edges, retro game aesthetic"
-      },
-      {
-        "name": "PS1 Low Poly",
-        "prompt": "PS1 era 3D graphics, low polygon count, texture warping, dithered shadows, retro early 3D game aesthetic"
-      },
-      {
-        "name": "8-Bit",
-        "prompt": "8-bit NES pixel art style, extremely limited palette, chunky pixels, retro arcade game aesthetic"
-      },
-      {
-        "name": "Unreal Engine",
-        "prompt": "Unreal Engine 5 render, photorealistic lighting, ray traced reflections, hyper detailed textures, cinematic depth of field, game engine aesthetic"
       }
     ]
   }

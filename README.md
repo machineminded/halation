@@ -33,6 +33,11 @@ Make sure ComfyUI has `--listen 0.0.0.0` and `--enable-cors-header` flags enable
 python main.py --listen --use-sage-attention --cache-lru 20 --enable-cors-header
 ```
 
+## Required models and nodes
+
+- All workflows use the `qwen3-vl-4b-heretic_int8.safetensors` text encoder by default.
+- Inpainting needs the [krea2-anypaint](https://github.com/alexw5702-afk/krea2-anypaint) custom nodes and the `krea2_anypaint_rank32.safetensors` LoRA in your LoRA folder (not a subfolder). The app applies that LoRA automatically, so it doesn't appear in the LoRA pickers. The inpaint tool's toolbar also has outpaint padding (left/top/right/bottom, in pixels) and the reference max edge; outpainting works with or without a painted mask.
+
 # Todo
 
 Use https://github.com/ltdrdata/ComfyUI-Inspire-Pack for cachine

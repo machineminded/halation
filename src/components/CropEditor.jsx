@@ -166,8 +166,8 @@ export default function CropEditor({ source, crop, targetW, targetH, onChange, o
 
 function buttonStyle(primary) {
   return {
-    background: primary ? "#a78bfa22" : "transparent",
-    border: `1px solid ${primary ? "#a78bfa66" : COLORS.border}`, borderRadius: 4,
+    background: primary ? "#33ff6622" : "transparent",
+    border: `1px solid ${primary ? "#33ff6666" : COLORS.border}`, borderRadius: 4,
     color: primary ? COLORS.accent : COLORS.textDim, cursor: "pointer",
     padding: "5px 14px", fontSize: 11, fontFamily: "inherit",
   };

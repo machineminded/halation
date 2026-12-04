@@ -4,16 +4,16 @@ import Icons from "./Icons";
 import PromptHistory from "./PromptHistory";
 
 export default function PromptBar({
-  positive, setPositive, negative, setNegative, onGenerate, generating, hasMask, activeTool, selectedStyle,
+  positive, setPositive, negative, setNegative, cfg, onGenerate, generating, generateLabel, selectedStyle,
   // Prompt tabs
   promptTabs, activePromptTabId, onSelectTab, onAddTab, onCloseTab, onRenameTab, onGenerateAll,
   // Prompt history
-  promptHistory, onLoadHistory, onOpenHistoryInNewTab, onToggleHistoryStar, onDeleteHistory,
+  promptHistory, onLoadHistory, onOpenHistoryInNewTab, onToggleHistoryStar, onDeleteHistory, onClearHistory,
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
-  const buttonLabel = generating ? "..." : activeTool === "upscale" ? "Upscale" : hasMask ? "Inpaint" : "Generate";
+  const buttonLabel = generating ? "..." : generateLabel;
   const runnableTabs = promptTabs.filter((t) => t.positive.trim()).length;
-  const canGenerateAll = !generating && activeTool !== "upscale" && runnableTabs > 0;
+  const canGenerateAll = !generating && runnableTabs > 0;
 
   function makeKeyDownHandler(value, setValue) {
     return function handleKeyDown(e) {
@@ -97,6 +97,7 @@ export default function PromptBar({
               history={promptHistory}
               onLoad={onLoadHistory} onOpenInNewTab={onOpenHistoryInNewTab}
               onToggleStar={onToggleHistoryStar} onDelete={onDeleteHistory}
+              onClear={onClearHistory}
               onClose={() => setHistoryOpen(false)}
             />
           )}
@@ -116,7 +117,7 @@ export default function PromptBar({
             color: "#ddd", padding: "8px 10px", fontSize: 12, fontFamily: "inherit",
             resize: "vertical", outline: "none", minHeight: 112,
           }}
-          onFocus={(e) => (e.target.style.borderColor = "#a78bfa55")}
+          onFocus={(e) => (e.target.style.borderColor = "#33ff6655")}
           onBlur={(e) => (e.target.style.borderColor = COLORS.border)}
           onKeyDown={makeKeyDownHandler(positive, setPositive)}
         />
@@ -127,12 +128,12 @@ export default function PromptBar({
           style={{
             padding: "8px 20px", height: 36,
             background: generating ? "#333" : `linear-gradient(135deg, ${COLORS.accentDark}, ${COLORS.accent})`,
-            border: "none", borderRadius: 6, color: "#fff", fontWeight: 700,
+            border: "none", borderRadius: 6, color: generating ? "#fff" : "#04140a", fontWeight: 700,
             cursor: generating ? "wait" : "pointer", fontSize: 12, fontFamily: "inherit",
             letterSpacing: 1, textTransform: "uppercase",
             opacity: !positive.trim() ? 0.4 : 1,
             transition: "all 0.2s",
-            boxShadow: generating ? "none" : "0 0 20px rgba(167,139,250,0.2)",
+            boxShadow: generating ? "none" : "0 0 20px rgba(51,255,102,0.2)",
             whiteSpace: "nowrap",
           }}
         >
@@ -142,12 +143,10 @@ export default function PromptBar({
           <button
             onClick={onGenerateAll}
             disabled={!canGenerateAll}
-            title={activeTool === "upscale"
-              ? "Generate All isn't available for upscale"
-              : `Run every tab with a prompt through the current workflow (Ctrl+Shift+Enter)`}
+            title="Run every tab with a prompt through the current workflow (Ctrl+Shift+Enter)"
             style={{
               padding: "6px 12px", background: "transparent",
-              border: `1px solid ${canGenerateAll ? "#a78bfa66" : COLORS.border}`, borderRadius: 6,
+              border: `1px solid ${canGenerateAll ? "#33ff6666" : COLORS.border}`, borderRadius: 6,
               color: canGenerateAll ? COLORS.accent : COLORS.textDimmer,
               cursor: canGenerateAll ? "pointer" : "not-allowed",
               fontSize: 10, fontFamily: "inherit", letterSpacing: 1, textTransform: "uppercase", whiteSpace: "nowrap",
@@ -163,14 +162,15 @@ export default function PromptBar({
         <div style={{ display: "flex", alignItems: "center", gap: 6, paddingLeft: 32 }}>
           <span style={{
             fontSize: 10, color: COLORS.accent,
-            background: "#a78bfa18", border: `1px solid #a78bfa33`,
+            background: "#33ff6618", border: `1px solid #33ff6633`,
             borderRadius: 4, padding: "2px 8px",
           }}>
             Style: {selectedStyle.name}
           </span>
         </div>
       )}
-      {/* Negative prompt */}
+      {/* Negative prompt — has no effect at CFG <= 1, so it's hidden (text is kept) */}
+      {cfg > 1 && (
       <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
         <span style={{ fontSize: 10, color: COLORS.danger, minWidth: 24, paddingTop: 6, fontWeight: 600 }}>−</span>
         <textarea
@@ -188,14 +188,15 @@ export default function PromptBar({
           onKeyDown={makeKeyDownHandler(negative, setNegative)}
         />
       </div>
+      )}
     </div>
   );
 }
 
 function tabButtonStyle(active) {
   return {
-    background: active ? "#a78bfa22" : "transparent",
-    border: `1px solid ${active ? "#a78bfa55" : COLORS.border}`, borderRadius: 4,
+    background: active ? "#33ff6622" : "transparent",
+    border: `1px solid ${active ? "#33ff6655" : COLORS.border}`, borderRadius: 4,
     color: active ? COLORS.accent : COLORS.textDim, cursor: "pointer",
     padding: "3px 8px", fontSize: 10, fontFamily: "inherit", whiteSpace: "nowrap",
   };

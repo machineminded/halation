@@ -1,7 +1,10 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import Icons from "./Icons";
-import { COLORS, sliderStyle, valStyle, labelStyle } from "../styles";
-import { DEFAULTS } from "../constants";
+import { COLORS, sliderStyle, valStyle, labelStyle, inputStyle } from "../styles";
+import { NO_OUTPAINT } from "../constants";
+
+const OUTPAINT_SIDES = ["left", "top", "right", "bottom"];
+const MAX_OUTPAINT_PX = 2048;
 
 /**
  * Canvas component with:
@@ -26,6 +29,8 @@ export default function Canvas({
   canvasSize,
   currentImage,
   currentImageFilename,
+  batchResults = [],
+  onSelectBatchImage,
   activeTool,
   generating,
   progress,
@@ -38,25 +43,53 @@ export default function Canvas({
   maskCanvasRef,    // ref to the mask canvas (shared with parent for export)
   hasMask,
   setHasMask,
-  onMaskStrokeDone, // called immediately when user lifts the brush
-  inpaintDenoise,
-  setInpaintDenoise,
-  inpaintContextExtend,
-  setInpaintContextExtend,
   brushSize,
   setBrushSize,
+  outpaint,         // { left, top, right, bottom } px to add around the image
+  setOutpaint,
+  referenceMaxEdge,
+  setReferenceMaxEdge,
   onClearMask,
   onCancel,
-  // Upscale
-  upscaleBy,
-  setUpscaleBy,
-  upscaleTileWidth,
-  setUpscaleTileWidth,
-  upscaleTileHeight,
-  setUpscaleTileHeight,
-  upscaleDenoise,
-  setUpscaleDenoise,
+  onDropImage,      // (File) => void — drag & drop a local image onto the canvas
 }) {
+  const [dragDepth, setDragDepth] = useState(0); // dragenter/leave fire per child, so count them
+  const isFileDrag = (e) => e.dataTransfer?.types?.includes("Files");
+  const dropHandlers = {
+    onDragEnter: (e) => { if (isFileDrag(e)) { e.preventDefault(); setDragDepth((d) => d + 1); } },
+    onDragLeave: (e) => { if (isFileDrag(e)) setDragDepth((d) => Math.max(0, d - 1)); },
+    onDragOver: (e) => { if (isFileDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } },
+    onDrop: (e) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      setDragDepth(0);
+      if (generating) return;
+      onDropImage?.(e.dataTransfer.files[0]);
+    },
+  };
+  // Batch slideshow; view-only, the normal canvas underneath is untouched
+  const [gridOpen, setGridOpen] = useState(false);
+  const [slide, setSlide] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [slideSecs, setSlideSecs] = useState(2.5);
+  const n =batchResults.length;
+  useEffect(() => { setGridOpen(n > 1); setSlide(0); setPlaying(false); }, [batchResults]);
+  useEffect(() => { if (generating) setGridOpen(false); }, [generating]);
+  useEffect(() => {
+    if (!gridOpen) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") setGridOpen(false);
+      else if (e.key === "ArrowRight") setSlide((i) => (i + 1) % n);
+      else if (e.key === "ArrowLeft") setSlide((i) => (i - 1 + n) % n);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [gridOpen, n]);
+  useEffect(() => {
+    if (!gridOpen || !playing) return;
+    const t = setInterval(() => setSlide((i) => (i + 1) % n), slideSecs * 1000);
+    return () => clearInterval(t);
+  }, [gridOpen, playing, n, slideSecs]);
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
   const [isPanning, setIsPanning] = useState(false);
@@ -99,7 +132,8 @@ export default function Canvas({
     if (!mask) return;
     mask.width = canvasSize.w;
     mask.height = canvasSize.h;
-  }, [canvasSize, maskCanvasRef]);
+    setHasMask(false); // resizing wiped any painted mask
+  }, [canvasSize, maskCanvasRef, setHasMask]);
 
   // ----- Get canvas-local coords from mouse event -----
   const getCanvasCoords = useCallback((e) => {
@@ -170,10 +204,7 @@ export default function Canvas({
 
   const handleMouseUp = () => {
     if (isPanning) setIsPanning(false);
-    if (isDrawing) {
-      setIsDrawing(false);
-      onMaskStrokeDone?.();
-    }
+    if (isDrawing) setIsDrawing(false);
   };
 
   const handleWheel = (e) => {
@@ -183,7 +214,6 @@ export default function Canvas({
   };
 
   const isInpaintActive = activeTool === "inpaint";
-  const isUpscaleActive = activeTool === "upscale";
   const cursor = activeTool === "move"
     ? (isPanning ? "grabbing" : "grab")
     : isInpaintActive ? "crosshair" : "default";
@@ -194,13 +224,14 @@ export default function Canvas({
       {isInpaintActive && (
         <div
           style={{
-            height: 36,
+            minHeight: 36,
             background: COLORS.bgDark,
             borderBottom: `1px solid ${COLORS.border}`,
             display: "flex",
             alignItems: "center",
-            padding: "0 12px",
-            gap: 16,
+            flexWrap: "wrap",
+            padding: "6px 12px",
+            gap: "6px 16px",
             flexShrink: 0,
             fontSize: 10,
           }}
@@ -216,25 +247,32 @@ export default function Canvas({
 
           <span style={{ color: COLORS.border }}>|</span>
 
-          {/* Denoise */}
-          <span style={{ color: COLORS.textDim }}>Denoise</span>
-          <input
-            type="range" min={0} max={1} step={0.05} value={inpaintDenoise}
-            onChange={(e) => setInpaintDenoise(Number(e.target.value))}
-            style={{ width: 80, accentColor: COLORS.accent }}
-          />
-          <span style={valStyle}>{inpaintDenoise.toFixed(2)}</span>
+          {/* Outpaint padding */}
+          <span style={{ color: COLORS.textDim }} title="Pixels to add beyond each edge of the image">Outpaint</span>
+          {OUTPAINT_SIDES.map((side) => (
+            <NumberField
+              key={side} label={side[0].toUpperCase()} title={`Extend ${side} (px)`}
+              value={outpaint[side]} min={0} max={MAX_OUTPAINT_PX} step={16}
+              onChange={(v) => setOutpaint((prev) => ({ ...prev, [side]: v }))}
+            />
+          ))}
+          {OUTPAINT_SIDES.some((side) => outpaint[side] > 0) && (
+            <button onClick={() => setOutpaint(NO_OUTPAINT)} title="Set all outpaint padding to 0" style={{
+              background: "transparent", border: "none", color: COLORS.textDim, cursor: "pointer",
+              padding: 0, fontSize: 10, fontFamily: "inherit",
+            }}>
+              Reset
+            </button>
+          )}
 
           <span style={{ color: COLORS.border }}>|</span>
 
-          {/* Context extend */}
-          <span style={{ color: COLORS.textDim }}>Context</span>
-          <input
-            type="range" min={0.1} max={4} step={0.1} value={inpaintContextExtend}
-            onChange={(e) => setInpaintContextExtend(Number(e.target.value))}
-            style={{ width: 80, accentColor: COLORS.accent }}
+          {/* Reference size */}
+          <NumberField
+            label="Reference max edge" title="AnyPaint reference_max_edge (px)"
+            value={referenceMaxEdge} min={64} max={2048} step={16}
+            onChange={setReferenceMaxEdge}
           />
-          <span style={valStyle}>{inpaintContextExtend.toFixed(1)}</span>
 
           <span style={{ color: COLORS.border }}>|</span>
 
@@ -257,77 +295,6 @@ export default function Canvas({
         </div>
       )}
 
-      {/* Upscale toolbar strip */}
-      {isUpscaleActive && (
-        <div
-          style={{
-            height: 36,
-            background: COLORS.bgDark,
-            borderBottom: `1px solid ${COLORS.border}`,
-            display: "flex",
-            alignItems: "center",
-            padding: "0 12px",
-            gap: 16,
-            flexShrink: 0,
-            fontSize: 10,
-          }}
-        >
-          {/* Upscale By */}
-          <span style={{ color: COLORS.textDim }}>Scale</span>
-          <select
-            value={upscaleBy}
-            onChange={(e) => setUpscaleBy(Number(e.target.value))}
-            style={{
-              background: COLORS.bgDarker, border: `1px solid ${COLORS.border}`,
-              borderRadius: 4, color: "#ccc", padding: "2px 6px", fontSize: 10,
-              fontFamily: "inherit", outline: "none",
-            }}
-          >
-            {[1.5, 2, 3, 4].map((v) => (
-              <option key={v} value={v}>{v}×</option>
-            ))}
-          </select>
-
-          <span style={{ color: COLORS.border }}>|</span>
-
-          {/* Tile Width */}
-          <span style={{ color: COLORS.textDim }}>Tile W</span>
-          <input
-            type="range" min={512} max={2048} step={64} value={upscaleTileWidth}
-            onChange={(e) => setUpscaleTileWidth(Number(e.target.value))}
-            style={{ width: 70, accentColor: COLORS.accent }}
-          />
-          <span style={valStyle}>{upscaleTileWidth}</span>
-
-          <span style={{ color: COLORS.border }}>|</span>
-
-          {/* Tile Height */}
-          <span style={{ color: COLORS.textDim }}>Tile H</span>
-          <input
-            type="range" min={512} max={2048} step={64} value={upscaleTileHeight}
-            onChange={(e) => setUpscaleTileHeight(Number(e.target.value))}
-            style={{ width: 70, accentColor: COLORS.accent }}
-          />
-          <span style={valStyle}>{upscaleTileHeight}</span>
-
-          <span style={{ color: COLORS.border }}>|</span>
-
-          {/* Denoise */}
-          <span style={{ color: COLORS.textDim }}>Denoise</span>
-          <input
-            type="range" min={0} max={1} step={0.05} value={upscaleDenoise}
-            onChange={(e) => setUpscaleDenoise(Number(e.target.value))}
-            style={{ width: 80, accentColor: COLORS.accent }}
-          />
-          <span style={valStyle}>{upscaleDenoise.toFixed(2)}</span>
-
-          {!currentImage && (
-            <span style={{ color: COLORS.danger, fontSize: 9, marginLeft: "auto" }}>
-              Generate an image first
-            </span>
-          )}
-        </div>
-      )}
 
       {/* Canvas viewport */}
       <div
@@ -347,7 +314,21 @@ export default function Canvas({
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
         onWheel={handleWheel}
+        {...dropHandlers}
       >
+        {/* Drag & drop highlight */}
+        {dragDepth > 0 && (
+          <div style={{
+            position: "absolute", inset: 8, zIndex: 20, pointerEvents: "none",
+            border: `2px dashed ${generating ? COLORS.textDimmer : COLORS.accent}`, borderRadius: 10,
+            background: generating ? "rgba(0,0,0,0.4)" : "rgba(51,255,102,0.08)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            color: generating ? COLORS.textDim : COLORS.accent, fontSize: 13,
+          }}>
+            {generating ? "Wait for the current generation to finish" : "Drop image to load it onto the canvas"}
+          </div>
+        )}
+
         {/* Grid dots background */}
         <div style={{
           position: "absolute", inset: 0, opacity: 0.15,
@@ -369,6 +350,21 @@ export default function Canvas({
           >
             <Icons.Recenter />
           </button>
+
+          {batchResults.length > 1 && (
+            <button
+              onClick={() => setGridOpen((o) => !o)}
+              title="Browse all images from the last batch (←/→, Esc to close)"
+              style={{
+                background: gridOpen ? COLORS.accent : "rgba(0,0,0,0.55)",
+                border: `1px solid ${gridOpen ? COLORS.accent : COLORS.border}`,
+                borderRadius: 6, color: gridOpen ? "#000" : COLORS.textDim, cursor: "pointer",
+                padding: "5px 8px", fontSize: 10, fontFamily: "inherit", backdropFilter: "blur(4px)",
+              }}
+            >
+              {gridOpen ? "Close slideshow" : `View all (${batchResults.length})`}
+            </button>
+          )}
 
           {currentImage && currentImageFilename && (
             <button
@@ -396,7 +392,7 @@ export default function Canvas({
           {/* Canvas shadow + border */}
           <div
             style={{
-              boxShadow: "0 0 60px rgba(167, 139, 250, 0.08), 0 4px 30px rgba(0,0,0,0.5)",
+              boxShadow: "0 0 60px rgba(51,255,102, 0.08), 0 4px 30px rgba(0,0,0,0.5)",
               border: "1px solid #333",
               lineHeight: 0,
               position: "relative",
@@ -437,6 +433,88 @@ export default function Canvas({
           </div>
         </div>
 
+        {/* Batch slideshow (view-only overlay) */}
+        {gridOpen && n > 1 && (() => {
+          const im = batchResults[Math.min(slide, n - 1)];
+          const navBtn = {
+            position: "absolute", top: "50%", transform: "translateY(-50%)", zIndex: 1, width: 36, height: 56,
+            background: "rgba(0,0,0,0.55)", border: `1px solid ${COLORS.border}`, borderRadius: 6,
+            color: COLORS.text, cursor: "pointer", fontSize: 18, fontFamily: "inherit",
+          };
+          return (
+            <div
+              onMouseDown={(e) => e.stopPropagation()}
+              onWheel={(e) => e.stopPropagation()}
+              style={{
+                position: "absolute", inset: 0, zIndex: 5, background: `${COLORS.bgDark}f2`,
+                display: "flex", alignItems: "center", justifyContent: "center", padding: "48px 64px 120px",
+              }}
+            >
+              <button onClick={() => setSlide((i) => (i - 1 + n) % n)} title="Previous (←)" style={{ ...navBtn, left: 12 }}>‹</button>
+              <img src={im.url} alt="" title="Click to load this image onto the canvas"
+                onClick={() => { onSelectBatchImage?.(im); setGridOpen(false); }}
+                style={{
+                  maxWidth: "100%", maxHeight: "100%", objectFit: "contain", cursor: "pointer", borderRadius: 4,
+                  border: `2px solid ${im.url === currentImage ? COLORS.accent : COLORS.border}`,
+                }} />
+              <button onClick={() => setSlide((i) => (i + 1) % n)} title="Next (→)" style={{ ...navBtn, right: 12 }}>›</button>
+              <div style={{
+                position: "absolute", bottom: 8, left: 0, right: 0, display: "flex", flexDirection: "column",
+                alignItems: "center", gap: 8, fontSize: 11, color: COLORS.textDim,
+              }}>
+                {/* Filmstrip */}
+                <div style={{ display: "flex", gap: 6, maxWidth: "90%", overflowX: "auto", padding: 2 }}>
+                  {batchResults.map((t, i) => (
+                    <img key={t.url} src={t.url} alt="" onClick={() => setSlide(i)}
+                      style={{
+                        height: 56, borderRadius: 3, cursor: "pointer", flexShrink: 0,
+                        opacity: i === slide ? 1 : 0.55,
+                        border: `2px solid ${i === slide ? COLORS.accent : "transparent"}`,
+                      }} />
+                  ))}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <span>{slide + 1} / {n}</span>
+                  <button onClick={() => setPlaying((p) => !p)} style={{
+                    background: "transparent", border: `1px solid ${COLORS.border}`, borderRadius: 5,
+                    color: COLORS.textDim, cursor: "pointer", padding: "3px 10px", fontSize: 10, fontFamily: "inherit",
+                  }}>{playing ? "Pause" : "Play"}</button>
+                  <label style={{ display: "flex", alignItems: "center", gap: 6 }} title="Seconds per slide">
+                    <input type="range" min={0.5} max={10} step={0.5} value={slideSecs}
+                      onChange={(e) => setSlideSecs(Number(e.target.value))} style={{ width: 80 }} />
+                    <span style={{ width: 28 }}>{slideSecs}s</span>
+                  </label>
+                  {im.filename && (
+                    <button onClick={() => downloadImage(im.url, im.filename)} title={`Download ${im.filename}`} style={{
+                      background: "transparent", border: `1px solid ${COLORS.border}`, borderRadius: 5,
+                      color: COLORS.textDim, cursor: "pointer", padding: "3px 10px", fontSize: 10,
+                      fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5,
+                    }}><Icons.Download /> Download</button>
+                  )}
+                  <span style={{ color: COLORS.textDimmer }}>Click image to load it onto the canvas</span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Batch results strip */}
+        {batchResults.length > 1 && (
+          <div style={{
+            position: "absolute", bottom: 8, left: 8, display: "flex", gap: 6, maxWidth: "70%",
+            overflowX: "auto", padding: 4, background: `${COLORS.bgDark}dd`, borderRadius: 6,
+            border: `1px solid ${COLORS.border}`,
+          }}>
+            {batchResults.map((im) => (
+              <img key={im.url} src={im.url} alt="" onClick={() => onSelectBatchImage?.(im)}
+                style={{
+                  height: 56, borderRadius: 3, cursor: "pointer", flexShrink: 0,
+                  border: `2px solid ${im.url === currentImage ? COLORS.accent : "transparent"}`,
+                }} />
+            ))}
+          </div>
+        )}
+
         {/* Zoom indicator */}
         <div style={{
           position: "absolute", bottom: 8, right: 8,
@@ -456,7 +534,7 @@ export default function Canvas({
               <div style={{
                 height: "100%", background: `linear-gradient(90deg, ${COLORS.accent}, ${COLORS.accentDark})`,
                 width: `${progress}%`, transition: "width 0.3s",
-                boxShadow: "0 0 10px #a78bfa88",
+                boxShadow: "0 0 10px #33ff6688",
               }} />
             </div>
             <span style={{ fontSize: 11, color: COLORS.accent }}>{statusMsg}</span>
@@ -475,6 +553,38 @@ export default function Canvas({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Integer input for the toolbar strip. In-range values apply as you type;
+ * anything else (empty, partial, out of range) is clamped on blur or Enter.
+ */
+function NumberField({ label, title, value, onChange, min, max, step }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => { setDraft(String(value)); }, [value]);
+
+  const commit = () => {
+    const n = Math.min(max, Math.max(min, Math.round(Number(draft)) || 0));
+    setDraft(String(n));
+    onChange(n);
+  };
+
+  return (
+    <label title={title} style={{ display: "flex", alignItems: "center", gap: 4, color: COLORS.textDim }}>
+      {label}
+      <input
+        type="number" min={min} max={max} step={step} value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const n = Number(e.target.value);
+          if (e.target.value !== "" && Number.isInteger(n) && n >= min && n <= max) onChange(n);
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
+        style={{ ...inputStyle, flex: "none", width: 60, padding: "2px 4px", fontSize: 10 }}
+      />
+    </label>
   );
 }
 

@@ -7,7 +7,6 @@ const tools = [
   { id: "brush", icon: Icons.Brush, label: "Brush (B)", shortcut: "b" },
   { id: "eraser", icon: Icons.Eraser, label: "Eraser (E)", shortcut: "e" },
   { id: "inpaint", icon: Icons.Inpaint, label: "Inpaint Mask (I)", shortcut: "i" },
-  { id: "upscale", icon: Icons.Upscale, label: "Upscale (U)", shortcut: "u" },
   { id: "crop", icon: Icons.Crop, label: "Crop (C)", shortcut: "c" },
   { id: "zoom", icon: Icons.ZoomIn, label: "Zoom (Z)", shortcut: "z" },
 ];
@@ -43,7 +42,7 @@ export default function Toolbar({ activeTool, setActiveTool, onGenerate, disable
               width: 34, height: 34,
               display: "flex", alignItems: "center", justifyContent: "center",
               border: "none", borderRadius: 4, cursor: disabled ? "not-allowed" : "pointer",
-              background: activeTool === t.id ? "#a78bfa22" : "transparent",
+              background: activeTool === t.id ? "#33ff6622" : "transparent",
               color: disabled ? "#444" : activeTool === t.id ? COLORS.accent : "#777",
               opacity: disabled ? 0.5 : 1,
               transition: "all 0.15s",

@@ -1,8 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import * as api from "./api/comfyApi";
 import { tools } from "./components/Toolbar";
-import { COMFYUI_DEFAULT, CANVAS_SIZES, DEFAULT_CANVAS_INDEX, DEFAULTS, KREA2_DEFAULTS } from "./constants";
-import { MODEL_FAMILIES, DEFAULT_FAMILY_ID } from "./workflows";
+import { COMFYUI_DEFAULT, KREA2_DEFAULTS, DEFAULT_LORA_1, CHAT_DEFAULTS, NO_OUTPAINT } from "./constants";
+import family from "./workflows/krea2";
+import { buildChatWorkflow, buildChatPrompt, extractChatReply } from "./workflows/chat";
+import CHAT_SKILLS from "./data/chatSkills.json";
 import { COLORS } from "./styles";
 import { DEFAULT_CROP, loadImageSize, renderCrop } from "./utils/crop";
 
@@ -13,8 +15,15 @@ import PromptBar from "./components/PromptBar";
 import ConfigPanel from "./components/ConfigPanel";
 import StatusBar from "./components/StatusBar";
 import CropEditor from "./components/CropEditor";
+import ChatPanel from "./components/ChatPanel";
 import { loadJSON, saveJSON } from "./utils/storage";
 
+const CHAT_MESSAGES_KEY = "chroma-ui.chatMessages";
+const CHAT_SETTINGS_KEY = "chroma-ui.chatSettings.v3"; // v3 resets the saved text encoder to the shared one
+const CHAT_SETTINGS_V2_KEY = "chroma-ui.chatSettings.v2"; // v1 saved the old Krea-specific system prompt
+const CHAT_COLLAPSED_KEY = "chroma-ui.chatCollapsed";
+const CHAT_SKILL_KEY = "chroma-ui.chatSkill";
+const CHAT_MESSAGE_LIMIT = 300;
 const PROMPT_TABS_KEY = "chroma-ui.promptTabs";
 const PROMPT_HISTORY_KEY = "chroma-ui.promptHistory";
 const PROMPT_HISTORY_LIMIT = 200; // unstarred entries; starred ones are always kept
@@ -36,6 +45,13 @@ function loadPromptTabs() {
   return { tabs: [tab], activeId: tab.id };
 }
 
+// v2 settings carry over, except the text encoder they had saved.
+function loadChatSettings() {
+  const saved = loadJSON(CHAT_SETTINGS_KEY, null);
+  if (saved) return { ...CHAT_DEFAULTS, ...saved };
+  return { ...CHAT_DEFAULTS, ...loadJSON(CHAT_SETTINGS_V2_KEY, {}), clipName: CHAT_DEFAULTS.clipName };
+}
+
 const promptKey = ({ positive, negative, style }) => JSON.stringify([positive, negative ?? "", style?.name ?? null]);
 
 const tabToJob = (t) => ({ positive: t.positive, negative: t.negative, style: t.style, tabName: t.name });
@@ -44,6 +60,7 @@ export default function ChromaUI() {
   // ---- Connection ----
   const [serverUrl, setServerUrl] = useState(COMFYUI_DEFAULT);
   const [connected, setConnected] = useState(false);
+  const connectedRef = useRef(false); // lets the background poll detect offline → online
   const [checking, setChecking] = useState(false);
 
   // ---- Tools ----
@@ -105,6 +122,9 @@ export default function ChromaUI() {
   const toggleHistoryStar = useCallback((id) => {
     setPromptHistory((prev) => prev.map((h) => (h.id === id ? { ...h, starred: !h.starred } : h)));
   }, []);
+  const clearPromptHistory = useCallback((keepStarred) => {
+    setPromptHistory((prev) => (keepStarred ? prev.filter((h) => h.starred) : []));
+  }, []);
   const deleteHistoryEntry = useCallback((id) => {
     setPromptHistory((prev) => prev.filter((h) => h.id !== id));
   }, []);
@@ -118,11 +138,14 @@ export default function ChromaUI() {
   }, [addPromptTab]);
 
   // ---- Canvas ----
-  const [canvasSize, setCanvasSize] = useState(CANVAS_SIZES[DEFAULT_CANVAS_INDEX]);
+  const defaultSize = family.canvasSizes[family.defaultCanvasIndex];
+  const [canvasSize, setCanvasSize] = useState(defaultSize);
   // genSize is the size the user wants for the NEXT txt2img generation (controlled by the
-  // dropdown). It is intentionally decoupled from canvasSize so that upscaling the canvas
-  // does not force the next txt2img to run at the upscaled resolution.
-  const [genSize, setGenSize] = useState(CANVAS_SIZES[DEFAULT_CANVAS_INDEX]);
+  // dropdown). It is intentionally decoupled from canvasSize, which tracks whatever image
+  // is currently loaded on the canvas.
+  const [genSize, setGenSize] = useState(defaultSize);
+  const [batchSize, setBatchSize] = useState(1); // txt2img/img2img only
+  const [batchResults, setBatchResults] = useState([]); // images from the last txt2img/img2img run
   const [zoom, setZoom] = useState(1);
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
 
@@ -134,26 +157,17 @@ export default function ChromaUI() {
   const [generatedImages, setGeneratedImages] = useState([]);
   const [currentImage, setCurrentImage] = useState(null);
 
-  // ---- Model family (strategy pattern — Chroma vs. Krea2 workflow builders) ----
-  const [modelFamilyId, setModelFamilyId] = useState(DEFAULT_FAMILY_ID);
-  const family = MODEL_FAMILIES[modelFamilyId];
-
-  // ---- Model config ----
+  // ---- Model config (Krea2 — the only supported model family) ----
   const [seed, setSeed] = useState(-1);
-  const [steps, setSteps] = useState(DEFAULTS.steps);
-  const [cfg, setCfg] = useState(DEFAULTS.cfg);
-  const [shift, setShift] = useState(DEFAULTS.shift);
-  const [betaAlpha, setBetaAlpha] = useState(DEFAULTS.betaAlpha);
-  const [betaBeta, setBetaBeta] = useState(DEFAULTS.betaBeta);
-  const [unetName, setUnetName] = useState(DEFAULTS.unetName);
-  const [clipName, setClipName] = useState(DEFAULTS.clipName);
-  const [vaeName, setVaeName] = useState(DEFAULTS.vaeName);
+  const [steps, setSteps] = useState(KREA2_DEFAULTS.steps);
+  const [cfg, setCfg] = useState(KREA2_DEFAULTS.cfg);
+  const [unetName, setUnetName] = useState(KREA2_DEFAULTS.unetName);
+  const [clipName, setClipName] = useState(KREA2_DEFAULTS.clipName);
+  const [vaeName, setVaeName] = useState(KREA2_DEFAULTS.vaeName);
 
   // ---- LoRA ----
-  // Always allocate the max slot count (6, for Krea2); each family only
-  // reads/shows the first `family.loraSlots` entries.
   const [loras, setLoras] = useState(
-    Array.from({ length: 6 }, () => ({ name: "(none)", strength: 1.0 }))
+    Array.from({ length: family.loraSlots }, (_, i) => ({ name: i === 0 ? DEFAULT_LORA_1 : "(none)", strength: i === 0 ? 0.3 : 1.0 }))
   );
   const setLoraName = useCallback((i, name) => {
     setLoras((prev) => prev.map((l, idx) => (idx === i ? { ...l, name } : l)));
@@ -168,23 +182,16 @@ export default function ChromaUI() {
 
   // ---- Inpaint ----
   const [hasMask, setHasMask] = useState(false);
-  const [inpaintDenoise, setInpaintDenoise] = useState(DEFAULTS.inpaintDenoise);
-  const [inpaintContextExtend, setInpaintContextExtend] = useState(DEFAULTS.inpaintContextExtend);
-  const [brushSize, setBrushSize] = useState(DEFAULTS.brushSize);
-  const [contextImageUrl, setContextImageUrl] = useState(null);
+  const [brushSize, setBrushSize] = useState(KREA2_DEFAULTS.brushSize);
+  const [outpaint, setOutpaint] = useState(NO_OUTPAINT);
+  const [referenceMaxEdge, setReferenceMaxEdge] = useState(KREA2_DEFAULTS.referenceMaxEdge);
   const maskCanvasRef = useRef(null);
   const abortControllerRef = useRef(null);
   // Stable per-tab client ID so ComfyUI's WebSocket progress messages can be
   // correlated with prompts this app queues (see openProgressSocket).
   const clientIdRef = useRef(crypto.randomUUID());
 
-  // ---- Upscale ----
-  const [upscaleBy, setUpscaleBy] = useState(DEFAULTS.upscaleBy);
-  const [upscaleTileWidth, setUpscaleTileWidth] = useState(DEFAULTS.upscaleTileWidth);
-  const [upscaleTileHeight, setUpscaleTileHeight] = useState(DEFAULTS.upscaleTileHeight);
-  const [upscaleDenoise, setUpscaleDenoise] = useState(DEFAULTS.upscaleDenoise);
-
-  // ---- Img2Img (families with supportsImg2Img) ----
+  // ---- Img2Img ----
   const [img2imgEnabled, setImg2imgEnabled] = useState(false);
   const [img2imgDenoise, setImg2imgDenoise] = useState(KREA2_DEFAULTS.img2imgDenoise);
   const [img2imgSource, setImg2imgSource] = useState(null); // { url, w, h, name }
@@ -194,59 +201,95 @@ export default function ChromaUI() {
   // ---- Panel ----
   const [activeTab, setActiveTab] = useState("Config");
 
+  // ---- Chat pane (LLM via ComfyUI's LoadedLLMAgent; persisted) ----
+  // Attached images are stored as ComfyUI /view URLs, so old thumbnails only
+  // render while that server still has the uploaded input file.
+  const [chatMessages, setChatMessages] = useState(() => loadJSON(CHAT_MESSAGES_KEY, []));
+  useEffect(() => { saveJSON(CHAT_MESSAGES_KEY, chatMessages.slice(-CHAT_MESSAGE_LIMIT)); }, [chatMessages]);
+  const [chatSettings, setChatSettings] = useState(loadChatSettings);
+  useEffect(() => { saveJSON(CHAT_SETTINGS_KEY, chatSettings); }, [chatSettings]);
+  const [chatCollapsed, setChatCollapsed] = useState(() => loadJSON(CHAT_COLLAPSED_KEY, false));
+  useEffect(() => { saveJSON(CHAT_COLLAPSED_KEY, chatCollapsed); }, [chatCollapsed]);
+  const [chatSending, setChatSending] = useState(false);
+  const chatJobRef = useRef(null); // { promptId, abort } for the in-flight reply
+  // Active skill (by name) — its instructions are appended to the system prompt
+  // for every message until it's unloaded or the conversation is cleared.
+  const [chatSkillName, setChatSkillName] = useState(() => loadJSON(CHAT_SKILL_KEY, null));
+  useEffect(() => { saveJSON(CHAT_SKILL_KEY, chatSkillName); }, [chatSkillName]);
+  const activeChatSkill = CHAT_SKILLS.find((s) => s.name === chatSkillName) ?? null;
+
+  // The inpaint tool needs something to generate: a painted mask or outpaint padding
+  const hasOutpaint = Object.values(outpaint).some((v) => v > 0);
+  const willInpaint = activeTool === "inpaint" && !!currentImage && (hasMask || hasOutpaint);
+
   // ===========================================================================
   // Connection
   // ===========================================================================
-  const checkConnection = useCallback(async () => {
-    setChecking(true);
+  // Only replace a list in state when its contents changed, so the background
+  // poll doesn't re-render the whole UI every few seconds for nothing.
+  const setIfChanged = (setter) => (next) =>
+    setter((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+
+  // silent = background poll: no "checking" spinner, and the status bar is only
+  // touched when the connection flips or the LoRA list changes.
+  const checkConnection = useCallback(async (silent = false) => {
+    if (!silent) setChecking(true);
     try {
       const res = await fetch(`${serverUrl}/system_stats`);
       if (res.ok) {
+        if (silent && !connectedRef.current) setStatusMsg("Reconnected to ComfyUI");
+        connectedRef.current = true;
         setConnected(true);
-        const [loraList, models] = await Promise.all([
+        const [allLoras, models] = await Promise.all([
           api.fetchLoras(serverUrl),
           api.fetchModels(serverUrl),
         ]);
-        setAvailableLoras(loraList);
-        setAvailableUnets(models.unets);
-        setAvailableClips(models.clips);
-        setAvailableVaes(models.vaes);
-        setStatusMsg(loraList.length > 0
-          ? `Connected — ${loraList.length} LoRA${loraList.length !== 1 ? "s" : ""} found`
-          : "Connected to ComfyUI"
-        );
+        // Drop LoRAs the workflows apply on their own (matched in any subfolder)
+        const loraList = allLoras.filter((l) => !family.hiddenLoras.includes(l.split(/[\\/]/).pop()));
+        let loraCountChanged = false;
+        // If the default LoRA lives in a subfolder, point the slot at its real path
+        const defaultPath = loraList.find((l) => l !== DEFAULT_LORA_1 && l.split(/[\\/]/).pop() === DEFAULT_LORA_1);
+        if (defaultPath && !loraList.includes(DEFAULT_LORA_1)) {
+          setLoras((prev) => prev.map((l, i) => (i === 0 && l.name === DEFAULT_LORA_1 ? { ...l, name: defaultPath } : l)));
+        }
+        setAvailableLoras((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(loraList)) return prev;
+          loraCountChanged = prev.length !== loraList.length;
+          return loraList;
+        });
+        setIfChanged(setAvailableUnets)(models.unets);
+        setIfChanged(setAvailableClips)(models.clips);
+        setIfChanged(setAvailableVaes)(models.vaes);
+        if (!silent) {
+          setStatusMsg(loraList.length > 0
+            ? `Connected — ${loraList.length} LoRA${loraList.length !== 1 ? "s" : ""} found`
+            : "Connected to ComfyUI"
+          );
+        } else if (loraCountChanged) {
+          setStatusMsg(`LoRA list updated — ${loraList.length} found`);
+        }
       } else {
+        connectedRef.current = false;
         setConnected(false);
         setStatusMsg("ComfyUI not responding");
       }
     } catch {
+      connectedRef.current = false;
       setConnected(false);
       setStatusMsg("Cannot reach ComfyUI");
     }
-    setChecking(false);
+    if (!silent) setChecking(false);
   }, [serverUrl]);
 
   useEffect(() => { checkConnection(); }, []);
 
-  // ===========================================================================
-  // Reset model config to the active family's defaults whenever the family
-  // changes — Chroma and Krea2 models/samplers are not interchangeable.
-  // ===========================================================================
+  // Health check + model/LoRA rescan every 10s (skipped while the tab is hidden)
   useEffect(() => {
-    const d = family.defaults;
-    setUnetName(d.unetName);
-    setClipName(d.clipName);
-    setVaeName(d.vaeName);
-    setSteps(d.steps);
-    setCfg(d.cfg);
-    if (d.shift !== undefined) setShift(d.shift);
-    if (d.betaAlpha !== undefined) setBetaAlpha(d.betaAlpha);
-    if (d.betaBeta !== undefined) setBetaBeta(d.betaBeta);
-    setInpaintDenoise(d.inpaintDenoise);
-    setInpaintContextExtend(d.inpaintContextExtend);
-    if (d.img2imgDenoise !== undefined) setImg2imgDenoise(d.img2imgDenoise);
-    setGenSize(family.canvasSizes[family.defaultCanvasIndex]);
-  }, [modelFamilyId]);
+    const id = setInterval(() => {
+      if (!document.hidden) checkConnection(true);
+    }, 10000);
+    return () => clearInterval(id);
+  }, [checkConnection]);
 
   // ===========================================================================
   // Canvas size — derived from the loaded image
@@ -341,49 +384,6 @@ export default function ChromaUI() {
   }, [serverUrl, currentImage, canvasSize, maskCanvasRef]);
 
   // ===========================================================================
-  // Inpaint context preview (called immediately when brush stroke ends)
-  // ===========================================================================
-  const handleMaskStrokeDone = useCallback(async () => {
-    if (!connected || !currentImage) return;
-    setStatusMsg("Loading context preview...");
-
-    try {
-      const { imageName, maskName } = await uploadCanvasAndMask();
-
-      const workflow = family.buildInpaint({
-        imageName, maskName,
-        contextExtendFactor: inpaintContextExtend,
-        outputWidth: canvasSize.w,
-        outputHeight: canvasSize.h,
-        contextOnly: true,
-        positive: "", negative: "", seed: 0, steps: 8, cfg: 1, denoise: 0.5,
-        shift: DEFAULTS.inpaintShift,
-        unetName, clipName, vaeName,
-        loras: loras.slice(0, family.loraSlots),
-      });
-
-      const { prompt_id } = await api.queuePrompt(serverUrl, workflow);
-      const outputs = await api.pollForCompletion(serverUrl, prompt_id, { steps: 1, maxAttempts: 30 });
-
-      const ctxImg = api.findOutputImage(outputs, family.outputNodes.inpaint.contextNode);
-      if (ctxImg) {
-        const url = api.getImageUrl(serverUrl, ctxImg.filename, ctxImg.subfolder, ctxImg.type);
-        setContextImageUrl(url);
-        setActiveTab("History");
-        setStatusMsg("Context preview ready");
-      }
-    } catch (err) {
-      setStatusMsg(`Context preview failed: ${err.message}`);
-    }
-  }, [connected, currentImage, serverUrl, inpaintContextExtend, canvasSize, uploadCanvasAndMask,
-      family, unetName, clipName, vaeName, loras]);
-
-  // Re-run context preview when the context extend factor changes (if mask is active)
-  useEffect(() => {
-    if (hasMask && currentImage) handleMaskStrokeDone();
-  }, [inpaintContextExtend]);
-
-  // ===========================================================================
   // Cancel generation
   // ===========================================================================
   const handleCancel = useCallback(() => {
@@ -401,31 +401,58 @@ export default function ChromaUI() {
       ctx.clearRect(0, 0, mask.width, mask.height);
     }
     setHasMask(false);
-    setContextImageUrl(null);
   }, []);
 
   // ===========================================================================
-  // Helper: upload current canvas image to ComfyUI (for upscale)
+  // Load a local image file onto the canvas (File → Load Image, or drag & drop).
+  // canvasSize follows via the currentImage effect; the mask is cleared since it
+  // belongs to the previous image.
   // ===========================================================================
-  const uploadCurrentImage = useCallback(async () => {
-    const imgCanvas = document.createElement("canvas");
-    imgCanvas.width = canvasSize.w;
-    imgCanvas.height = canvasSize.h;
-    const imgCtx = imgCanvas.getContext("2d");
-
-    if (currentImage) {
-      const response = await fetch(currentImage);
-      const imgBlob = await response.blob();
-      const bitmap = await createImageBitmap(imgBlob);
-      imgCtx.drawImage(bitmap, 0, 0, canvasSize.w, canvasSize.h);
-      bitmap.close();
+  const handleLoadLocalImage = useCallback(async (file) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setStatusMsg(`Can't load "${file.name}": not an image`);
+      return;
     }
+    const url = URL.createObjectURL(file);
+    try {
+      const { w, h } = await loadImageSize(url);
+      handleClearMask();
+      setCurrentImage(url);
+      setCurrentImageFilename(file.name);
+      setStatusMsg(`Loaded ${file.name} (${w} × ${h}) — press I to paint an inpaint mask`);
+    } catch {
+      URL.revokeObjectURL(url);
+      setStatusMsg(`Can't load "${file.name}": the browser couldn't decode it`);
+    }
+  }, [handleClearMask]);
 
-    const blob = await new Promise((r) => imgCanvas.toBlob(r, "image/png"));
-    const result = await api.uploadImage(serverUrl, blob, "chroma_upscale_input.png");
-    console.log("[Chroma] Uploaded for upscale:", result.fullName);
-    return result.fullName;
-  }, [serverUrl, currentImage, canvasSize]);
+  const fileInputRef = useRef(null);
+  const openLoadImageDialog = useCallback(() => fileInputRef.current?.click(), []);
+
+  // Ctrl/Cmd+O opens the file picker
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        openLoadImageDialog();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openLoadImageDialog]);
+
+  // A file dropped outside the canvas would otherwise make the browser navigate
+  // away to it, losing the session.
+  useEffect(() => {
+    const block = (e) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); };
+    window.addEventListener("dragover", block);
+    window.addEventListener("drop", block);
+    return () => {
+      window.removeEventListener("dragover", block);
+      window.removeEventListener("drop", block);
+    };
+  }, []);
 
   // ===========================================================================
   // Img2Img source — from a local file or the current canvas image. The crop
@@ -463,14 +490,13 @@ export default function ChromaUI() {
   }, []);
 
   // ===========================================================================
-  // Generate (txt2img, img2img, inpaint, or upscale depending on mode)
+  // Generate (txt2img, img2img, or inpaint depending on mode)
   // ===========================================================================
   // runGeneration does ONE generation for one prompt using the current workflow
   // settings; it throws on failure. runJobs wraps it with validation, the
   // generating/cancel state, and prompt-history recording, for 1..N prompts.
   const runGeneration = useCallback(async ({ positive, negative, style, tabName }, statusPrefix = "") => {
     const status = (msg) => setStatusMsg(statusPrefix + msg);
-    const isUpscale = activeTool === "upscale";
     setProgress(0);
     status("Queueing prompt...");
 
@@ -480,24 +506,8 @@ export default function ChromaUI() {
     let isInpaint = false;
     let genType = "txt2img";
 
-    if (isUpscale) {
-      // ---- UPSCALE ----
-      genType = "upscale";
-      status("Uploading image for upscale...");
-      const imageName = await uploadCurrentImage();
-
-      status("Upscaling...");
-      workflow = family.buildUpscale({
-        imageName, positive: effectivePositive, negative,
-        seed: actualSeed, steps, cfg, shift,
-        denoise: upscaleDenoise,
-        unetName, clipName, vaeName,
-        loras: loras.slice(0, family.loraSlots),
-        upscaleBy, tileWidth: upscaleTileWidth, tileHeight: upscaleTileHeight,
-        upscaleModelName: DEFAULTS.upscaleModelName,
-      });
-    } else if (activeTool === "inpaint" && hasMask && currentImage) {
-      // ---- INPAINT ----
+    if (willInpaint) {
+      // ---- INPAINT / OUTPAINT ----
       isInpaint = true;
       genType = "inpaint";
       status("Uploading image + mask...");
@@ -507,21 +517,16 @@ export default function ChromaUI() {
       workflow = family.buildInpaint({
         imageName, maskName, positive: effectivePositive, negative,
         seed: actualSeed, steps, cfg,
-        denoise: inpaintDenoise,
-        shift: DEFAULTS.inpaintShift,
         unetName, clipName, vaeName,
-        loras: loras.slice(0, family.loraSlots),
-        contextExtendFactor: inpaintContextExtend,
-        outputWidth: canvasSize.w,
-        outputHeight: canvasSize.h,
-        contextOnly: false,
+        loras,
+        outpaint, referenceMaxEdge,
       });
     } else {
       // ---- TXT2IMG / IMG2IMG ----
       // Img2img reuses the txt2img graph with the empty latent swapped for the
       // encoded source, cropped/scaled client-side to exactly genSize.
       let initImageName;
-      if (family.supportsImg2Img && img2imgEnabled) {
+      if (img2imgEnabled) {
         if (!img2imgSource) throw new Error("Img2Img is on but no source image is loaded");
         genType = "img2img";
         status("Uploading img2img source...");
@@ -533,11 +538,10 @@ export default function ChromaUI() {
       workflow = family.buildTxt2Img({
         positive: effectivePositive, negative,
         width: genSize.w, height: genSize.h,
-        seed: actualSeed, steps, cfg, shift,
+        seed: actualSeed, steps, cfg,
         unetName, clipName, vaeName,
-        loras: loras.slice(0, family.loraSlots),
-        betaAlpha, betaBeta,
-        initImageName, denoise: img2imgDenoise,
+        loras,
+        initImageName, denoise: img2imgDenoise, batchSize,
       });
     }
 
@@ -572,12 +576,10 @@ export default function ChromaUI() {
       if (out.images) console.log(`[Chroma]   Node ${nodeId}: ${out.images.length} image(s) — ${out.images[0]?.filename}`);
     }
 
-    // For inpaint, get the stitched result node, skipping the context preview node.
-    // For txt2img and upscale, get the family's txt2img output node.
-    const preferredNode = isInpaint ? family.outputNodes.inpaint.node : family.outputNodes.txt2img.node;
-    const skipNodes = isInpaint ? family.outputNodes.inpaint.skip : [];
-    const img = api.findOutputImage(outputs, preferredNode, skipNodes);
-    if (!img) throw new Error("No output image found");
+    const { node: outputNode } = isInpaint ? family.outputNodes.inpaint : family.outputNodes.txt2img;
+    const imgs = api.findOutputImages(outputs, outputNode);
+    if (!imgs.length) throw new Error("No output image found");
+    const img = imgs[0];
 
     const imageUrl = api.getImageUrl(serverUrl, img.filename, img.subfolder, img.type);
     if (!isInpaint) {
@@ -587,23 +589,22 @@ export default function ChromaUI() {
     }
     // Inpaint: result goes to history only — canvas image and mask are preserved
     // so the user can re-run until satisfied, then pick a result from History.
-    setGeneratedImages((prev) => [
-      {
-        url: imageUrl, filename: img.filename, timestamp: Date.now(), seed: actualSeed, type: genType,
-        prompt: positive, negative, style, tabName,
-      },
-      ...prev,
-    ]);
+    const now = Date.now();
+    const entries = imgs.map((im) => ({
+      url: api.getImageUrl(serverUrl, im.filename, im.subfolder, im.type),
+      filename: im.filename, timestamp: now, seed: actualSeed, type: genType,
+      prompt: positive, negative, style, tabName,
+    }));
+    setGeneratedImages((prev) => [...entries, ...prev]);
+    if (!isInpaint) setBatchResults(entries);
     if (isInpaint) setActiveTab("History");
-    return genType === "upscale" ? `Upscaled ${upscaleBy}×!` : "Done!";
+    return "Done!";
   }, [
-    seed, steps, cfg, shift, hasMask, currentImage,
-    activeTool, serverUrl, canvasSize, genSize, unetName, clipName, vaeName,
-    family, loras,
-    betaAlpha, betaBeta, inpaintDenoise, inpaintContextExtend,
-    upscaleBy, upscaleTileWidth, upscaleTileHeight, upscaleDenoise,
+    seed, steps, cfg, willInpaint, batchSize,
+    serverUrl, genSize, unetName, clipName, vaeName,
+    loras, outpaint, referenceMaxEdge,
     img2imgEnabled, img2imgSource, img2imgCrop, img2imgDenoise,
-    uploadCanvasAndMask, uploadCurrentImage,
+    uploadCanvasAndMask,
   ]);
 
   // jobs: [{ positive, negative, style, tabName }] — run sequentially; Cancel
@@ -612,13 +613,6 @@ export default function ChromaUI() {
     if (generating) return;
     if (!connected) { setStatusMsg("Not connected to ComfyUI"); return; }
     if (jobs.length === 0) { setStatusMsg("Enter a prompt first"); return; }
-
-    const isUpscale = activeTool === "upscale";
-    if (isUpscale && !currentImage) { setStatusMsg("Generate an image first before upscaling"); return; }
-    if (isUpscale && !family.supportsUpscale) {
-      setStatusMsg(`${family.label} doesn't support upscale — try a native high-res size instead`);
-      return;
-    }
 
     abortControllerRef.current = new AbortController();
     setGenerating(true);
@@ -636,16 +630,121 @@ export default function ChromaUI() {
       setStatusMsg(err.name === "AbortError" ? "Cancelled" : `Error: ${err.message}`);
     }
     setGenerating(false);
-  }, [generating, connected, activeTool, currentImage, family, runGeneration, recordPromptHistory]);
+  }, [generating, connected, runGeneration, recordPromptHistory]);
 
   const handleGenerate = useCallback(() => {
     runJobs(activePromptTab.positive.trim() ? [tabToJob(activePromptTab)] : []);
   }, [runJobs, activePromptTab]);
 
-  // Upscale barely depends on the prompt, so Generate All is disabled there (see PromptBar)
   const handleGenerateAll = useCallback(() => {
     runJobs(promptTabs.filter((t) => t.positive.trim()).map(tabToJob));
   }, [runJobs, promptTabs]);
+
+  // ===========================================================================
+  // Chat — one LoadedLLMAgent run per message. Runs independently of image
+  // generation (ComfyUI just queues it), and Stop only cancels this prompt.
+  // ===========================================================================
+  const addChatNote = useCallback((role, text) => {
+    setChatMessages((prev) => [...prev, { id: crypto.randomUUID(), role, text, timestamp: Date.now() }]);
+  }, []);
+
+  const loadChatSkill = useCallback((skill) => {
+    setChatSkillName(skill?.name ?? null);
+    addChatNote("system", skill ? `Loaded /${skill.name}` : "Skill unloaded");
+  }, [addChatNote]);
+
+  const clearChat = useCallback(() => {
+    setChatMessages([]);
+    setChatSkillName(null);
+  }, []);
+
+  const sendChatMessage = useCallback(async (text, attachCanvas, skill) => {
+    const history = chatMessages;
+    const userMsg = { id: crypto.randomUUID(), role: "user", text, timestamp: Date.now() };
+    setChatMessages((prev) => [...prev, userMsg]);
+    setChatSending(true);
+
+    const abort = new AbortController();
+    chatJobRef.current = { promptId: null, abort };
+    const addReply = (role, replyText, extra) =>
+      setChatMessages((prev) => [...prev, { id: crypto.randomUUID(), role, text: replyText, timestamp: Date.now(), ...extra }]);
+
+    try {
+      let imageName;
+      if (attachCanvas && currentImage) {
+        const blob = await (await fetch(currentImage)).blob();
+        const uploaded = await api.uploadImage(serverUrl, blob, `chroma_chat_${Date.now()}.png`);
+        imageName = uploaded.fullName;
+        const thumb = api.getImageUrl(serverUrl, uploaded.name, uploaded.subfolder, "input");
+        setChatMessages((prev) => prev.map((m) => (m.id === userMsg.id ? { ...m, image: thumb } : m)));
+      }
+
+      const workflow = buildChatWorkflow({
+        prompt: buildChatPrompt(history, text),
+        systemPrompt: skill
+          ? `${chatSettings.systemPrompt}\n\n${skill.instructions}`.trim()
+          : chatSettings.systemPrompt,
+        clipName: chatSettings.clipName,
+        seed: Math.floor(Math.random() * 2 ** 32),
+        maxSteps: chatSettings.maxSteps,
+        maxLength: chatSettings.maxLength,
+        temperature: chatSettings.temperature,
+        maxImageSize: chatSettings.maxImageSize,
+        imageName,
+      });
+
+      if (abort.signal.aborted) throw new DOMException("Cancelled", "AbortError");
+      const { prompt_id } = await api.queuePrompt(serverUrl, workflow, clientIdRef.current, { embedMetadata: false });
+      chatJobRef.current.promptId = prompt_id;
+      if (abort.signal.aborted) { api.cancelPrompt(serverUrl, prompt_id); throw new DOMException("Cancelled", "AbortError"); }
+
+      const outputs = await api.pollForCompletion(serverUrl, prompt_id, { maxAttempts: 600, signal: abort.signal });
+      const result = extractChatReply(outputs);
+      if (!result || (!result.reply && !result.thinking)) throw new Error("The model returned an empty reply");
+      // Truncated-while-thinking still gets a message so the reasoning stays inspectable
+      addReply("assistant", result.reply, { thinking: result.thinking, truncated: result.truncated });
+    } catch (err) {
+      addReply("error", err.name === "AbortError" ? "Stopped" : `Couldn't get a reply: ${err.message}`);
+    } finally {
+      chatJobRef.current = null;
+      setChatSending(false);
+    }
+  }, [chatMessages, chatSettings, currentImage, serverUrl]);
+
+  // Composer input: "/skill" loads a skill, "/skill text" loads it and sends
+  // the text, "/clear" clears the conversation; anything else is a message.
+  const handleChatInput = useCallback((raw, attachCanvas) => {
+    if (chatSending) return;
+    const cmd = raw.match(/^\/([\w-]+)(?:\s+([\s\S]*))?$/);
+    let skill = activeChatSkill;
+    let text = raw;
+
+    if (cmd) {
+      const [, name, rest = ""] = cmd;
+      if (name === "clear") { clearChat(); return; }
+      const found = CHAT_SKILLS.find((s) => s.name === name);
+      if (!found) { addChatNote("error", `Unknown skill /${name}`); return; }
+      if (found.name !== activeChatSkill?.name) loadChatSkill(found);
+      skill = found;
+      text = rest.trim();
+      if (!text) return;
+    }
+
+    if (!connected) { addChatNote("error", "Not connected to ComfyUI"); return; }
+    sendChatMessage(text, attachCanvas, skill);
+  }, [chatSending, connected, activeChatSkill, clearChat, addChatNote, loadChatSkill, sendChatMessage]);
+
+  const handleChatStop = useCallback(() => {
+    const job = chatJobRef.current;
+    if (!job) return;
+    job.abort.abort();
+    if (job.promptId) api.cancelPrompt(serverUrl, job.promptId);
+  }, [serverUrl]);
+
+  const handleChatUsePrompt = useCallback((text) => {
+    setPositive(text);
+    setStatusMsg(`Chat reply copied into "${activePromptTab.name}"`);
+  }, [setPositive, activePromptTab.name]);
 
   // ===========================================================================
   // Render
@@ -660,11 +759,27 @@ export default function ChromaUI() {
         fontSize: 12, overflow: "hidden", userSelect: "none",
       }}
     >
-      <MenuBar connected={connected} />
+      <MenuBar connected={connected} onLoadImage={openLoadImageDialog} />
+      <input
+        ref={fileInputRef} type="file" accept="image/*" style={{ display: "none" }}
+        onChange={(e) => { handleLoadLocalImage(e.target.files?.[0]); e.target.value = ""; }}
+      />
 
       <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-        <Toolbar activeTool={activeTool} setActiveTool={setActiveTool} onGenerate={handleGenerate}
-          disabledTools={family.supportsUpscale ? [] : ["upscale"]} />
+        <ChatPanel
+          messages={chatMessages} sending={chatSending} connected={connected}
+          onSend={handleChatInput} onStop={handleChatStop}
+          onClear={clearChat}
+          skills={CHAT_SKILLS} activeSkill={activeChatSkill}
+          onUnloadSkill={() => loadChatSkill(null)}
+          onUsePrompt={handleChatUsePrompt}
+          settings={chatSettings} setSettings={setChatSettings}
+          onResetSettings={() => setChatSettings(CHAT_DEFAULTS)}
+          availableClips={availableClips}
+          canAttachImage={!!currentImage}
+          collapsed={chatCollapsed} setCollapsed={setChatCollapsed}
+        />
+        <Toolbar activeTool={activeTool} setActiveTool={setActiveTool} onGenerate={handleGenerate} />
 
         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <Canvas
@@ -673,22 +788,20 @@ export default function ChromaUI() {
             generating={generating} progress={progress} statusMsg={statusMsg}
             zoom={zoom} setZoom={setZoom} panOffset={panOffset} setPanOffset={setPanOffset}
             maskCanvasRef={maskCanvasRef} hasMask={hasMask} setHasMask={setHasMask}
-            onMaskStrokeDone={handleMaskStrokeDone}
-            inpaintDenoise={inpaintDenoise} setInpaintDenoise={setInpaintDenoise}
-            inpaintContextExtend={inpaintContextExtend} setInpaintContextExtend={setInpaintContextExtend}
             brushSize={brushSize} setBrushSize={setBrushSize}
+            outpaint={outpaint} setOutpaint={setOutpaint}
+            referenceMaxEdge={referenceMaxEdge} setReferenceMaxEdge={setReferenceMaxEdge}
             onClearMask={handleClearMask}
             onCancel={handleCancel}
-            upscaleBy={upscaleBy} setUpscaleBy={setUpscaleBy}
-            upscaleTileWidth={upscaleTileWidth} setUpscaleTileWidth={setUpscaleTileWidth}
-            upscaleTileHeight={upscaleTileHeight} setUpscaleTileHeight={setUpscaleTileHeight}
-            upscaleDenoise={upscaleDenoise} setUpscaleDenoise={setUpscaleDenoise}
+            onDropImage={handleLoadLocalImage}
+            batchResults={batchResults}
+            onSelectBatchImage={(im) => { setCurrentImage(im.url); setCurrentImageFilename(im.filename); }}
           />
           <PromptBar
             positive={positive} setPositive={setPositive}
-            negative={negative} setNegative={setNegative}
+            negative={negative} setNegative={setNegative} cfg={cfg}
             onGenerate={handleGenerate} generating={generating}
-            hasMask={hasMask} activeTool={activeTool}
+            generateLabel={!willInpaint ? "Generate" : hasMask ? "Inpaint" : "Outpaint"}
             selectedStyle={selectedStyle}
             promptTabs={promptTabs} activePromptTabId={activePromptTab.id}
             onSelectTab={selectPromptTab} onAddTab={() => addPromptTab()} onCloseTab={closePromptTab}
@@ -697,6 +810,7 @@ export default function ChromaUI() {
             promptHistory={promptHistory}
             onLoadHistory={loadPromptIntoTab} onOpenHistoryInNewTab={openPromptInNewTab}
             onToggleHistoryStar={toggleHistoryStar} onDeleteHistory={deleteHistoryEntry}
+            onClearHistory={clearPromptHistory}
           />
         </div>
 
@@ -704,8 +818,8 @@ export default function ChromaUI() {
           activeTab={activeTab} setActiveTab={setActiveTab}
           selectedStyle={selectedStyle} setSelectedStyle={setSelectedStyle}
           serverUrl={serverUrl} setServerUrl={setServerUrl}
-          connected={connected} checking={checking} onCheckConnection={checkConnection}
-          modelFamilyId={modelFamilyId} setModelFamilyId={setModelFamilyId} family={family}
+          connected={connected} checking={checking} onCheckConnection={() => checkConnection()}
+          family={family}
           unetName={unetName} setUnetName={setUnetName}
           clipName={clipName} setClipName={setClipName}
           vaeName={vaeName} setVaeName={setVaeName}
@@ -715,14 +829,11 @@ export default function ChromaUI() {
           availableClips={availableClips}
           availableVaes={availableVaes}
           genSize={genSize} setGenSize={setGenSize}
+          batchSize={batchSize} setBatchSize={setBatchSize}
           steps={steps} setSteps={setSteps} cfg={cfg} setCfg={setCfg}
-          shift={shift} setShift={setShift}
-          betaAlpha={betaAlpha} setBetaAlpha={setBetaAlpha}
-          betaBeta={betaBeta} setBetaBeta={setBetaBeta}
           seed={seed} setSeed={setSeed}
           generatedImages={generatedImages} currentImage={currentImage}
           setCurrentImage={(url, filename) => { setCurrentImage(url); setCurrentImageFilename(filename ?? null); }}
-          contextImageUrl={contextImageUrl}
           onUsePrompt={loadPromptIntoTab}
           img2img={{
             enabled: img2imgEnabled, setEnabled: setImg2imgEnabled,

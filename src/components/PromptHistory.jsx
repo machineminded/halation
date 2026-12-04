@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { COLORS, inputStyle } from "../styles";
 
+const textButton = (color) => ({
+  background: "transparent", border: "none", cursor: "pointer", padding: "2px 4px",
+  fontSize: 10.5, fontFamily: "inherit", color, whiteSpace: "nowrap",
+});
+
 function timeAgo(ts) {
   const s = Math.round((Date.now() - ts) / 1000);
   if (s < 60) return "just now";
@@ -15,8 +20,10 @@ function timeAgo(ts) {
  * Searchable popover of previously generated prompts, newest first (starred
  * entries pinned to the top). Click an entry to load it into the active tab.
  */
-export default function PromptHistory({ history, onLoad, onOpenInNewTab, onToggleStar, onDelete, onClose }) {
+export default function PromptHistory({ history, onLoad, onOpenInNewTab, onToggleStar, onDelete, onClear, onClose }) {
   const [query, setQuery] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const starredCount = history.filter((h) => h.starred).length;
   const rootRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -60,7 +67,35 @@ export default function PromptHistory({ history, onLoad, onOpenInNewTab, onToggl
         <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)}
           placeholder="Search prompt history..." style={inputStyle} />
         <span style={{ fontSize: 9, color: COLORS.textDimmer, whiteSpace: "nowrap" }}>{history.length} saved</span>
+        <button onClick={() => setConfirmClear((v) => !v)} disabled={history.length === 0}
+          title="Clear prompt history" style={{
+            ...textButton(COLORS.danger), opacity: history.length === 0 ? 0.4 : 1,
+            cursor: history.length === 0 ? "default" : "pointer",
+          }}>
+          Clear All
+        </button>
       </div>
+
+      {confirmClear && history.length > 0 && (
+        <div style={{
+          display: "flex", alignItems: "center", gap: 10, padding: "7px 10px", fontSize: 11,
+          background: "#ef44441a", borderBottom: `1px solid ${COLORS.border}`, color: COLORS.text,
+        }}>
+          <span style={{ flex: 1 }}>
+            Delete {starredCount > 0 ? "" : "all "}{history.length} saved prompt{history.length === 1 ? "" : "s"}?
+          </span>
+          {starredCount > 0 && (
+            <button onClick={() => { onClear(true); setConfirmClear(false); }} style={textButton(COLORS.accent)}
+              title={`Keep the ${starredCount} starred prompt${starredCount === 1 ? "" : "s"}`}>
+              Keep starred
+            </button>
+          )}
+          <button onClick={() => { onClear(false); setConfirmClear(false); }} style={textButton(COLORS.danger)}>
+            {starredCount > 0 ? "Delete everything" : "Delete"}
+          </button>
+          <button onClick={() => setConfirmClear(false)} style={textButton(COLORS.textDim)}>Cancel</button>
+        </div>
+      )}
 
       <div style={{ overflowY: "auto" }}>
         {entries.length === 0 && (

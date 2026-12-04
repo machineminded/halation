@@ -1,12 +1,13 @@
 // ComfyUI API layer — all communication with the ComfyUI backend
 import { buildUiWorkflow } from "./workflowMetadata";
 
-export async function queuePrompt(serverUrl, workflow, clientId) {
+export async function queuePrompt(serverUrl, workflow, clientId, { embedMetadata = true } = {}) {
   const body = clientId ? { prompt: workflow, client_id: clientId } : { prompt: workflow };
 
   // Embed a UI-format workflow so saved PNGs can be dragged back into ComfyUI.
-  // Best-effort: metadata must never block generation.
-  try {
+  // Best-effort: metadata must never block generation. Skipped for workflows
+  // that save no image (e.g. chat).
+  if (embedMetadata) try {
     const uiWorkflow = await buildUiWorkflow(serverUrl, workflow);
     if (uiWorkflow) body.extra_data = { extra_pnginfo: { workflow: uiWorkflow } };
     else console.warn("[Chroma] Couldn't build UI workflow metadata — PNG will only contain the API prompt");
@@ -139,6 +140,27 @@ export async function interruptExecution(serverUrl) {
 }
 
 /**
+ * Cancel ONE queued or running prompt without touching anything else in the
+ * queue — so stopping a chat reply never kills an image generation. Pending
+ * prompts are deleted from the queue; a running one gets a targeted interrupt.
+ */
+export async function cancelPrompt(serverUrl, promptId) {
+  const post = (path, body) => fetch(`${serverUrl}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  try {
+    const queue = await (await fetch(`${serverUrl}/queue`)).json();
+    const running = (queue.queue_running || []).some((item) => item[1] === promptId);
+    if (running) await post("/interrupt", { prompt_id: promptId });
+    else await post("/queue", { delete: [promptId] });
+  } catch {
+    // Best-effort — ignore network errors
+  }
+}
+
+/**
  * Poll /history/{promptId} until outputs appear.
  * Calls onProgress(0-100) during polling and returns the outputs object.
  * Pass an AbortSignal via `signal` to cancel polling (e.g. when the user
@@ -190,21 +212,28 @@ export async function pollForCompletion(serverUrl, promptId, { steps = 8, maxAtt
   throw new Error("Generation timed out");
 }
 
-/**
- * Find the first image in an outputs object, optionally from a specific node.
- * @param skipNodes - array of node IDs to skip in fallback search
- */
-export function findOutputImage(outputs, preferredNodeId, skipNodes = []) {
+/** Find the first image in an outputs object, preferring a specific node. */
+export function findOutputImage(outputs, preferredNodeId) {
   if (preferredNodeId && outputs[preferredNodeId]?.images?.[0]) {
     return outputs[preferredNodeId].images[0];
   }
   for (const nodeId of Object.keys(outputs)) {
-    if (skipNodes.includes(nodeId)) continue;
     if (outputs[nodeId].images?.[0]) {
       return outputs[nodeId].images[0];
     }
   }
   return null;
+}
+
+/** Find ALL images from the preferred output node (falling back to any node with images). */
+export function findOutputImages(outputs, preferredNodeId) {
+  if (preferredNodeId && outputs[preferredNodeId]?.images?.length) {
+    return outputs[preferredNodeId].images;
+  }
+  for (const nodeId of Object.keys(outputs)) {
+    if (outputs[nodeId].images?.length) return outputs[nodeId].images;
+  }
+  return [];
 }
 
 /**
@@ -226,19 +255,4 @@ export async function fetchModels(serverUrl) {
     getList("VAELoader", "vae_name"),
   ]);
   return { unets, clips, vaes };
-}
-
-/**
- * Fetch available upscale models from ComfyUI.
- */
-export async function fetchUpscaleModels(serverUrl) {
-  try {
-    const res = await fetch(`${serverUrl}/object_info/UpscaleModelLoader`);
-    if (!res.ok) return [];
-    const data = await res.json();
-    const list = data?.UpscaleModelLoader?.input?.required?.model_name?.[0];
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
 }

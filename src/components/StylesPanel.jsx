@@ -48,8 +48,8 @@ export default function StylesPanel({ selectedStyle, setSelectedStyle }) {
         style={{
           display: "flex", alignItems: "center", gap: 8,
           padding: "6px 4px", marginBottom: 8, cursor: "pointer", borderRadius: 4,
-          background: !selectedStyle ? "#a78bfa18" : "transparent",
-          border: `1px solid ${!selectedStyle ? "#a78bfa44" : "transparent"}`,
+          background: !selectedStyle ? "#33ff6618" : "transparent",
+          border: `1px solid ${!selectedStyle ? "#33ff6644" : "transparent"}`,
         }}
       >
         <span style={{
@@ -103,8 +103,8 @@ export default function StylesPanel({ selectedStyle, setSelectedStyle }) {
                         display: "flex", alignItems: "flex-start", gap: 8,
                         padding: "5px 6px", marginBottom: 2, cursor: "pointer",
                         borderRadius: 4,
-                        background: isSelected ? "#a78bfa18" : "transparent",
-                        border: `1px solid ${isSelected ? "#a78bfa44" : "transparent"}`,
+                        background: isSelected ? "#33ff6618" : "transparent",
+                        border: `1px solid ${isSelected ? "#33ff6644" : "transparent"}`,
                         transition: "background 0.1s",
                       }}
                     >

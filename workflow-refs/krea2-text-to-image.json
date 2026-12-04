@@ -1,0 +1,238 @@
+{
+  "298": {
+    "inputs": {
+      "samples": [
+        "747",
+        0
+      ],
+      "vae": [
+        "710",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "710": {
+    "inputs": {
+      "vae_name": "wan_2.1_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "733": {
+    "inputs": {
+      "clip_name": "qwen3-vl-4b-heretic_int8.safetensors",
+      "type": "krea2",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "737": {
+    "inputs": {
+      "width": 1664,
+      "height": 2432,
+      "batch_size": 1
+    },
+    "class_type": "EmptySD3LatentImage",
+    "_meta": {
+      "title": "EmptySD3LatentImage",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "747": {
+    "inputs": {
+      "seed": 1398,
+      "steps": 8,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "normal",
+      "denoise": 1,
+      "model": [
+        "756",
+        0
+      ],
+      "positive": [
+        "748",
+        0
+      ],
+      "negative": [
+        "749",
+        0
+      ],
+      "latent_image": [
+        "737",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "748": {
+    "inputs": {
+      "text": [
+        "774",
+        0
+      ],
+      "clip": [
+        "733",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP Text Encode (Positive Prompt)",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "749": {
+    "inputs": {
+      "text": "",
+      "clip": [
+        "733",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP Text Encode (Negative Prompt)",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "750": {
+    "inputs": {
+      "images": [
+        "298",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "Preview Image",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "756": {
+    "inputs": {
+      "lora_name": "something.safetensors",
+      "strength_model": 1,
+      "model": [
+        "762",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Load LoRA",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "762": {
+    "inputs": {
+      "unet_name": "kromafine_v1_turbo-int8convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "770": {
+    "inputs": {
+      "prompt": "",
+      "system_prompt": "",
+      "max_steps": 4,
+      "max_length": 1024,
+      "temperature": 0.7,
+      "seed": 1337,
+      "max_image_size": 768,
+      "preview": "(output appears here after a run)",
+      "clip": [
+        "733",
+        0
+      ]
+    },
+    "class_type": "LoadedLLMAgent",
+    "_meta": {
+      "title": "CLIP LLM Chat"
+    }
+  },
+  "771": {
+    "inputs": {
+      "prompt": "",
+      "system_prompt": "",
+      "max_steps": 1,
+      "max_length": 1024,
+      "temperature": 0.7,
+      "seed": 1337,
+      "max_image_size": 1024,
+      "preview": "(output appears here after a run)",
+      "clip": [
+        "733",
+        0
+      ],
+      "image": [
+        "772",
+        0
+      ]
+    },
+    "class_type": "LoadedLLMAgent",
+    "_meta": {
+      "title": "CLIP LLM Chat"
+    }
+  },
+  "772": {
+    "inputs": {
+      "image": "image (1).png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load Image",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  },
+  "774": {
+    "inputs": {
+      "switch": false,
+      "on_false": [
+        "770",
+        0
+      ],
+      "on_true": [
+        "771",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "Enable Reference Image",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.0"
+    }
+  }
+}

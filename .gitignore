@@ -1,2 +1,5 @@
 node_modules
 dist
+
+# GitHub token used for pushing — never commit
+token.key

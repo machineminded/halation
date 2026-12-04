@@ -8,14 +8,14 @@ export const inputStyle = {
   color: "#ccc", padding: "5px 8px", fontSize: 11, fontFamily: "inherit", outline: "none",
 };
 
-export const sliderStyle = { width: "100%", marginTop: 4, accentColor: "#a78bfa" };
+export const sliderStyle = { width: "100%", marginTop: 4, accentColor: "#33ff66" };
 
-export const valStyle = { fontSize: 11, color: "#a78bfa" };
+export const valStyle = { fontSize: 11, color: "#33ff66" };
 
 export const dividerStyle = { height: 1, background: "#2a2a2e" };
 
 export const sectionHeaderStyle = {
-  fontSize: 10, color: "#a78bfa", textTransform: "uppercase", letterSpacing: 1.5, fontWeight: 700,
+  fontSize: 10, color: "#33ff66", textTransform: "uppercase", letterSpacing: 1.5, fontWeight: 700,
 };
 
 export const selectStyle = {
@@ -34,8 +34,8 @@ export const COLORS = {
   textDim: "#888",
   textDimmer: "#555",
   textDimmest: "#444",
-  accent: "#a78bfa",
-  accentDark: "#7c3aed",
+  accent: "#33ff66",
+  accentDark: "#00b33c",
   danger: "#ef4444",
   success: "#22c55e",
   inpaintMask: "rgba(255, 80, 80, 0.45)",
