@@ -333,14 +333,15 @@ function HistoryTab({ generatedImages, currentImage, setCurrentImage, onUsePromp
               width: "100%", height: 120, objectFit: "cover", borderRadius: 4, display: "block",
             }} />
             <div style={{ fontSize: 10, color: "#777", marginTop: 4, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>
-              {img.prompt}
+              {img.type === "loaded" ? img.filename : img.prompt}
             </div>
             <div style={{ fontSize: 9, color: COLORS.textDimmest, marginTop: 2, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {img.tabName ? `${img.tabName} · ` : ""}
-                {img.type === "inpaint" ? "Inpaint" : img.type === "img2img" ? "img2img" : "txt2img"} · Seed: {img.seed}
+                {img.type === "loaded" ? "Loaded image" : `${img.type === "inpaint" ? "Inpaint" : img.type === "img2img" ? "img2img" : "txt2img"} · Seed: ${img.seed}`}
               </span>
               <span style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
+                {img.type !== "loaded" && (
                 <button
                   onClick={(e) => { e.stopPropagation(); onUsePrompt?.({ positive: img.prompt, negative: img.negative, style: img.style }); }}
                   title="Use this prompt in the current prompt tab"
@@ -351,6 +352,7 @@ function HistoryTab({ generatedImages, currentImage, setCurrentImage, onUsePromp
                 >
                   ↺
                 </button>
+                )}
                 {img.filename && (
                   <button
                     onClick={(e) => { e.stopPropagation(); downloadImage(img.url, img.filename); }}
