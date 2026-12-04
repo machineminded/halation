@@ -566,7 +566,7 @@ export default function Canvas({
         {/* Progress card — corner-sized so the canvas stays usable (e.g. painting the next mask) while a job runs */}
         {generating && (
           <div style={{
-            position: "absolute", top: 8, right: 8, width: 220, zIndex: 15,
+            position: "absolute", top: 8, left: 8, width: 220, zIndex: 15,
             background: `${COLORS.bgDark}ee`, border: `1px solid ${COLORS.border}`, borderRadius: 6,
             padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6,
           }}>
