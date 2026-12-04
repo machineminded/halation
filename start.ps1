@@ -1,1 +1,1 @@
-docker run --rm -p 3000:3000 chroma-ui
+docker run --rm -p 3000:3000 halation

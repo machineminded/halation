@@ -19,22 +19,22 @@ npm run build      # Output to dist/
 npm run preview    # Serve the dist/ build at http://localhost:3000
 
 # Docker
-docker build -t chroma-ui .
-docker run --rm -p 3000:3000 chroma-ui
+docker build -t halation .
+docker run --rm -p 3000:3000 halation
 ```
 
 There is no test suite and no linter configured.
 
 ## Architecture
 
-Chroma UI is a Photoshop-style single-page app for generating images with Krea2 diffusion models, plus an LLM chat pane. (The name is historical — Chroma model support was removed.) All API calls are made from the **browser** directly to a ComfyUI backend (default `http://127.0.0.1:8188`).
+Halation is a Photoshop-style single-page app for generating images with Krea2 diffusion models, plus an LLM chat pane. All API calls are made from the **browser** directly to a ComfyUI backend (default `http://127.0.0.1:8188`).
 
 ### State and data flow
 
-All application state lives in `src/ChromaUI.jsx` and is passed down to child components via props. There is no global state library. The component tree is flat:
+All application state lives in `src/Halation.jsx` and is passed down to child components via props. There is no global state library. The component tree is flat:
 
 ```
-ChromaUI (all state)
+Halation (all state)
 ├── MenuBar
 ├── ChatPanel        (left — iMessage-style LLM chat with /skill commands)
 ├── Toolbar          (tool selection + generate button)
@@ -47,7 +47,7 @@ ChromaUI (all state)
 
 ### Generation modes
 
-`ChromaUI.handleGenerate` dispatches based on UI state, using the builders in `src/workflows/krea2.js`:
+`Halation.handleGenerate` dispatches based on UI state, using the builders in `src/workflows/krea2.js`:
 - **txt2img** — default, uses `buildTxt2Img`
 - **img2img** — when img2img is enabled with a source image; same `buildTxt2Img` graph with `initImageName`
 - **inpaint / outpaint** — when the inpaint tool is active, there is a `currentImage`, and either a mask is painted or any outpaint padding is non-zero; uses `buildInpaint` (the AnyPaint graph from `workflow-refs/krea2-anypaint.json`: the whole canvas image is sent at its own size, always at denoise 1; needs the `alexw5702-afk/krea2-anypaint` custom nodes). `INPAINT_LORA` is always applied after the user's LoRA slots and is hidden from the LoRA pickers
@@ -61,7 +61,7 @@ There is no upscale mode — Krea2 generates at native high resolutions.
 - `uploadImage` — uploads canvas/mask PNGs to ComfyUI `/upload/image`
 - Workflow graphs live in `src/workflows/` (`krea2.js` for images, `chat.js` for the LLM chat)
 
-**ComfyUI node IDs are hardcoded** in the workflow builders and in `ChromaUI.jsx`. Key output nodes:
+**ComfyUI node IDs are hardcoded** in the workflow builders and in `Halation.jsx`. Key output nodes:
 - Node `"7"` — inpaint result
 - Node `"740"` — txt2img / img2img output
 - Node `"4"` — chat reply text (`PreviewAny`, in `chat.js`)
@@ -78,7 +78,7 @@ All styles are inline React objects — there are no CSS files. Shared style con
 
 ### Style presets
 
-`src/data/styles.json` contains a list of style objects with `{ name, prompt, preview? }`. `StylesPanel` renders these and `ChromaUI` appends the selected style's prompt to the positive prompt at generation time.
+`src/data/styles.json` contains a list of style objects with `{ name, prompt, preview? }`. `StylesPanel` renders these and `Halation` appends the selected style's prompt to the positive prompt at generation time.
 
 ### Chat skills
 

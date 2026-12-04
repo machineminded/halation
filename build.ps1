@@ -1,1 +1,1 @@
-docker build . -t chroma-ui
+docker build . -t halation

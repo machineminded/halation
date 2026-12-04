@@ -3,7 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { COLORS, labelStyle, inputStyle, selectStyle, sliderStyle, valStyle } from "../styles";
 
-// iMessage-style chat pane. All chat state lives in ChromaUI; this only renders
+// iMessage-style chat pane. All chat state lives in Halation; this only renders
 // it and reports user intent via callbacks.
 
 const IM = {
@@ -18,7 +18,7 @@ const PANEL_W = 320;
 const TIMESTAMP_GAP_MS = 15 * 60 * 1000; // iMessage shows a centered time after a pause
 
 const KEYFRAMES = `
-@keyframes chroma-chat-dot { 0%, 60%, 100% { opacity: .3; transform: translateY(0) } 30% { opacity: 1; transform: translateY(-3px) } }
+@keyframes halation-chat-dot { 0%, 60%, 100% { opacity: .3; transform: translateY(0) } 30% { opacity: 1; transform: translateY(-3px) } }
 `;
 
 function formatStamp(ts) {
@@ -60,7 +60,7 @@ function TypingIndicator() {
         {[0, 1, 2].map((i) => (
           <span key={i} style={{
             width: 7, height: 7, borderRadius: "50%", background: IM.meta,
-            animation: `chroma-chat-dot 1.2s ${i * 0.15}s infinite ease-in-out`,
+            animation: `halation-chat-dot 1.2s ${i * 0.15}s infinite ease-in-out`,
           }} />
         ))}
       </div>

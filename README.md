@@ -1,15 +1,15 @@
-# Chroma UI
+# Halation
 
-A Photoshop-style interface for Chroma/Flux diffusion models, powered by a ComfyUI backend.
+A Photoshop-style interface for generating images with Krea2 diffusion models and chatting with an LLM, powered by a ComfyUI backend.
 
 ## Docker
 
 ```bash
 # Build
-docker build -t chroma-ui .
+docker build -t halation .
 
 # Run
-docker run -p 3000:3000 chroma-ui
+docker run -p 3000:3000 halation
 ```
 
 Then open http://localhost:3000

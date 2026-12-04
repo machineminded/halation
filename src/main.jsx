@@ -1,9 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import ChromaUI from './ChromaUI.jsx';
+import Halation from './Halation.jsx';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <ChromaUI />
+    <Halation />
   </React.StrictMode>
 );

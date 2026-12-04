@@ -10,9 +10,9 @@ export async function queuePrompt(serverUrl, workflow, clientId, { embedMetadata
   if (embedMetadata) try {
     const uiWorkflow = await buildUiWorkflow(serverUrl, workflow);
     if (uiWorkflow) body.extra_data = { extra_pnginfo: { workflow: uiWorkflow } };
-    else console.warn("[Chroma] Couldn't build UI workflow metadata — PNG will only contain the API prompt");
+    else console.warn("[Halation] Couldn't build UI workflow metadata — PNG will only contain the API prompt");
   } catch (err) {
-    console.warn("[Chroma] Workflow metadata failed:", err);
+    console.warn("[Halation] Workflow metadata failed:", err);
   }
 
   const res = await fetch(`${serverUrl}/prompt`, {
@@ -98,7 +98,7 @@ export async function fetchLoras(serverUrl) {
  * Returns { name, subfolder, type } on success.
  * For LoadImage node, use the name directly (ComfyUI resolves it from the input dir).
  */
-export async function uploadImage(serverUrl, blob, filename = "chroma_input.png") {
+export async function uploadImage(serverUrl, blob, filename = "halation_input.png") {
   const form = new FormData();
   form.append("image", blob, filename);
   form.append("overwrite", "true");
@@ -109,7 +109,7 @@ export async function uploadImage(serverUrl, blob, filename = "chroma_input.png"
     throw new Error(`Upload failed (${res.status}): ${text}`);
   }
   const result = await res.json();
-  console.log("[Chroma] Upload response:", JSON.stringify(result));
+  console.log("[Halation] Upload response:", JSON.stringify(result));
   // Return the full reference path that LoadImage expects
   const fullName = result.subfolder ? `${result.subfolder}/${result.name}` : result.name;
   return { ...result, fullName };
@@ -118,7 +118,7 @@ export async function uploadImage(serverUrl, blob, filename = "chroma_input.png"
 /**
  * Upload a mask image to ComfyUI. Masks are stored alongside the original.
  */
-export async function uploadMask(serverUrl, blob, originalFilename, maskFilename = "chroma_mask.png") {
+export async function uploadMask(serverUrl, blob, originalFilename, maskFilename = "halation_mask.png") {
   const form = new FormData();
   form.append("image", blob, maskFilename);
   form.append("original_ref", JSON.stringify({ filename: originalFilename }));
@@ -193,14 +193,14 @@ export async function pollForCompletion(serverUrl, promptId, { steps = 8, maxAtt
         if (entry.status?.status_str === "error") {
           const errMsg = messages.find((m) => m[0] === "execution_error");
           if (errMsg) {
-            console.error("[Chroma] Execution error:", JSON.stringify(errMsg[1]));
+            console.error("[Halation] Execution error:", JSON.stringify(errMsg[1]));
             throw new Error(`ComfyUI execution error on node ${errMsg[1]?.node_id}: ${errMsg[1]?.exception_type} — ${errMsg[1]?.exception_message}`);
           }
         }
 
         if (entry.outputs && Object.keys(entry.outputs).length > 0) {
           onProgress?.(100);
-          console.log("[Chroma] Poll complete. Output nodes:", Object.keys(entry.outputs));
+          console.log("[Halation] Poll complete. Output nodes:", Object.keys(entry.outputs));
           return entry.outputs;
         }
       }

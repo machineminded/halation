@@ -41,7 +41,7 @@ export default function MenuBar({ connected, onLoadImage }) {
       }}
     >
       <span style={{ fontWeight: 700, color: COLORS.accent, letterSpacing: 2, fontSize: 13, textTransform: "uppercase" }}>
-        ◆ Chroma
+        ◆ Halation
       </span>
       <span style={{ color: COLORS.textDimmer, fontSize: 11 }}>|</span>
       {MENU_NAMES.map((m) => {

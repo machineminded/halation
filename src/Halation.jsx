@@ -18,15 +18,25 @@ import CropEditor from "./components/CropEditor";
 import ChatPanel from "./components/ChatPanel";
 import { loadJSON, saveJSON } from "./utils/storage";
 
-const CHAT_MESSAGES_KEY = "chroma-ui.chatMessages";
-const CHAT_SETTINGS_KEY = "chroma-ui.chatSettings.v3"; // v3 resets the saved text encoder to the shared one
-const CHAT_SETTINGS_V2_KEY = "chroma-ui.chatSettings.v2"; // v1 saved the old Krea-specific system prompt
-const CHAT_COLLAPSED_KEY = "chroma-ui.chatCollapsed";
-const CHAT_SKILL_KEY = "chroma-ui.chatSkill";
+const CHAT_MESSAGES_KEY = "halation.chatMessages";
+const CHAT_SETTINGS_KEY = "halation.chatSettings.v3"; // v3 resets the saved text encoder to the shared one
+const CHAT_SETTINGS_V2_KEY = "halation.chatSettings.v2"; // v1 saved the old Krea-specific system prompt
+const CHAT_COLLAPSED_KEY = "halation.chatCollapsed";
+const CHAT_SKILL_KEY = "halation.chatSkill";
 const CHAT_MESSAGE_LIMIT = 300;
-const PROMPT_TABS_KEY = "chroma-ui.promptTabs";
-const PROMPT_HISTORY_KEY = "chroma-ui.promptHistory";
+const PROMPT_TABS_KEY = "halation.promptTabs";
+const PROMPT_HISTORY_KEY = "halation.promptHistory";
 const PROMPT_HISTORY_LIMIT = 200; // unstarred entries; starred ones are always kept
+
+// One-time copy of saved data from the app's old "chroma-ui." localStorage keys
+// (before the Halation rename) so existing prompt tabs, history and chat survive.
+try {
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith("chroma-ui.")) continue;
+    const next = "halation." + key.slice("chroma-ui.".length);
+    if (localStorage.getItem(next) === null) localStorage.setItem(next, localStorage.getItem(key));
+  }
+} catch { /* storage unavailable */ }
 
 function newPromptTab(existingTabs = []) {
   const used = new Set(existingTabs.map((t) => t.name));
@@ -56,7 +66,7 @@ const promptKey = ({ positive, negative, style }) => JSON.stringify([positive, n
 
 const tabToJob = (t) => ({ positive: t.positive, negative: t.negative, style: t.style, tabName: t.name });
 
-export default function ChromaUI() {
+export default function Halation() {
   // ---- Connection ----
   const [serverUrl, setServerUrl] = useState(COMFYUI_DEFAULT);
   const [connected, setConnected] = useState(false);
@@ -346,8 +356,8 @@ export default function ChromaUI() {
     }
 
     const imageBlob = await new Promise((r) => imgCanvas.toBlob(r, "image/png"));
-    const imageResult = await api.uploadImage(serverUrl, imageBlob, "chroma_source.png");
-    console.log("[Chroma] Uploaded source image:", imageResult.fullName);
+    const imageResult = await api.uploadImage(serverUrl, imageBlob, "halation_source.png");
+    console.log("[Halation] Uploaded source image:", imageResult.fullName);
 
     // 2) Upload the mask as a separate image
     //    White pixels = inpaint area, black = keep
@@ -373,12 +383,12 @@ export default function ChromaUI() {
       for (let i = 0; i < maskData.data.length; i += 4) {
         if (maskData.data[i] > 128) count++;
       }
-      console.log(`[Chroma] Mask: ${count} pixels out of ${canvasSize.w * canvasSize.h} (${(100 * count / (canvasSize.w * canvasSize.h)).toFixed(1)}%)`);
+      console.log(`[Halation] Mask: ${count} pixels out of ${canvasSize.w * canvasSize.h} (${(100 * count / (canvasSize.w * canvasSize.h)).toFixed(1)}%)`);
     }
 
     const maskBlob = await new Promise((r) => maskExportCanvas.toBlob(r, "image/png"));
-    const maskResult = await api.uploadImage(serverUrl, maskBlob, "chroma_mask.png");
-    console.log("[Chroma] Uploaded mask:", maskResult.fullName);
+    const maskResult = await api.uploadImage(serverUrl, maskBlob, "halation_mask.png");
+    console.log("[Halation] Uploaded mask:", maskResult.fullName);
 
     return { imageName: imageResult.fullName, maskName: maskResult.fullName };
   }, [serverUrl, currentImage, canvasSize, maskCanvasRef]);
@@ -531,7 +541,7 @@ export default function ChromaUI() {
         genType = "img2img";
         status("Uploading img2img source...");
         const blob = await renderCrop(img2imgSource, img2imgCrop, genSize.w, genSize.h);
-        initImageName = (await api.uploadImage(serverUrl, blob, "chroma_img2img_source.png")).fullName;
+        initImageName = (await api.uploadImage(serverUrl, blob, "halation_img2img_source.png")).fullName;
       }
 
       status("Generating...");
@@ -571,9 +581,9 @@ export default function ChromaUI() {
       closeProgressSocket();
     }
 
-    console.log("[Chroma] Generation outputs:", JSON.stringify(Object.keys(outputs)));
+    console.log("[Halation] Generation outputs:", JSON.stringify(Object.keys(outputs)));
     for (const [nodeId, out] of Object.entries(outputs)) {
-      if (out.images) console.log(`[Chroma]   Node ${nodeId}: ${out.images.length} image(s) — ${out.images[0]?.filename}`);
+      if (out.images) console.log(`[Halation]   Node ${nodeId}: ${out.images.length} image(s) — ${out.images[0]?.filename}`);
     }
 
     const { node: outputNode } = isInpaint ? family.outputNodes.inpaint : family.outputNodes.txt2img;
@@ -673,7 +683,7 @@ export default function ChromaUI() {
       let imageName;
       if (attachCanvas && currentImage) {
         const blob = await (await fetch(currentImage)).blob();
-        const uploaded = await api.uploadImage(serverUrl, blob, `chroma_chat_${Date.now()}.png`);
+        const uploaded = await api.uploadImage(serverUrl, blob, `halation_chat_${Date.now()}.png`);
         imageName = uploaded.fullName;
         const thumb = api.getImageUrl(serverUrl, uploaded.name, uploaded.subfolder, "input");
         setChatMessages((prev) => prev.map((m) => (m.id === userMsg.id ? { ...m, image: thumb } : m)));
