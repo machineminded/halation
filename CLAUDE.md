@@ -50,7 +50,9 @@ Halation (all state)
 `Halation.handleGenerate` dispatches based on UI state, using the builders in `src/workflows/krea2.js`:
 - **txt2img** — default, uses `buildTxt2Img`
 - **img2img** — when img2img is enabled with a source image; same `buildTxt2Img` graph with `initImageName`
-- **inpaint / outpaint** — when the inpaint tool is active, there is a `currentImage`, and either a mask is painted or any outpaint padding is non-zero; uses `buildInpaint` (the AnyPaint graph from `workflow-refs/krea2-anypaint.json`: the whole canvas image is sent at its own size, always at denoise 1; needs the `alexw5702-afk/krea2-anypaint` custom nodes). `INPAINT_LORA` is always applied after the user's LoRA slots and is hidden from the LoRA pickers
+- **inpaint / outpaint** — only when the inpaint tool is active, there is a `currentImage`, and a mask is painted (outpaint padding is applied alongside a mask but never triggers inpaint on its own); uses `buildInpaint` (the AnyPaint graph from `workflow-refs/krea2-anypaint.json`: the whole canvas image is sent at its own size, always at denoise 1; needs the `alexw5702-afk/krea2-anypaint` custom nodes). `INPAINT_LORA` is always applied after the user's LoRA slots and is hidden from the LoRA pickers
+
+Generate never blocks: `submitGeneration` uploads inputs and POSTs the prompt to ComfyUI's queue, then records it in `tracked` (promptId -> metadata). A poller in `Halation.jsx` reads `/queue` (kicked by the `/ws` socket on execution events), mirrors it into `queue` for the Queue tab, and files each tracked job into History when it leaves the queue. Only the last tracked job to finish replaces the canvas. Inputs get unique filenames while anything of ours is still queued. ComfyUI can't reorder the queue, so management is per-item remove/stop and "Clear waiting".
 
 There is no upscale mode — Krea2 generates at native high resolutions.
 

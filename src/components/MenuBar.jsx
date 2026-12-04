@@ -4,12 +4,15 @@ import { COLORS } from "../styles";
 
 const MENU_NAMES = ["File"];
 
-export default function MenuBar({ connected, onLoadImage }) {
+export default function MenuBar({ connected, onLoadImage, onClearAll }) {
   const [openMenu, setOpenMenu] = useState(null);
   const rootRef = useRef(null);
 
   const menus = {
-    File: [{ label: "Load Image…", shortcut: "Ctrl+O", onClick: onLoadImage }],
+    File: [
+      { label: "Load Image…", shortcut: "Ctrl+O", onClick: onLoadImage },
+      { label: "Clear All…", onClick: onClearAll },
+    ],
   };
 
   useEffect(() => {

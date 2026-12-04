@@ -4,16 +4,17 @@ import Icons from "./Icons";
 import PromptHistory from "./PromptHistory";
 
 export default function PromptBar({
-  positive, setPositive, negative, setNegative, cfg, onGenerate, generating, generateLabel, selectedStyle,
+  positive, setPositive, negative, setNegative, cfg, onGenerate, submitting, queueCount, generateLabel, selectedStyle,
   // Prompt tabs
   promptTabs, activePromptTabId, onSelectTab, onAddTab, onCloseTab, onRenameTab, onGenerateAll,
   // Prompt history
   promptHistory, onLoadHistory, onOpenHistoryInNewTab, onToggleHistoryStar, onDeleteHistory, onClearHistory,
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
-  const buttonLabel = generating ? "..." : generateLabel;
+  // With work already queued, Generate adds to the queue ("+ Queue"); inpaint keeps its own label.
+  const buttonLabel = submitting ? "..." : queueCount > 0 ? `+ ${generateLabel === "Generate" ? "Queue" : generateLabel}` : generateLabel;
   const runnableTabs = promptTabs.filter((t) => t.positive.trim()).length;
-  const canGenerateAll = !generating && runnableTabs > 0;
+  const canGenerateAll = !submitting && runnableTabs > 0;
 
   function makeKeyDownHandler(value, setValue) {
     return function handleKeyDown(e) {
@@ -30,7 +31,7 @@ export default function PromptBar({
       }
       if (e.key === "Enter" && e.ctrlKey) {
         e.preventDefault();
-        if (!generating && positive.trim()) onGenerate();
+        if (!submitting && positive.trim()) onGenerate();
         return;
       }
       if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.ctrlKey) {
@@ -124,16 +125,17 @@ export default function PromptBar({
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <button
           onClick={onGenerate}
-          disabled={generating || !positive.trim()}
+          disabled={submitting || !positive.trim()}
+          title={queueCount > 0 ? `Add to the ComfyUI queue (${queueCount} already in it) — Ctrl+Enter` : "Generate — Ctrl+Enter"}
           style={{
             padding: "8px 20px", height: 36,
-            background: generating ? "#333" : `linear-gradient(135deg, ${COLORS.accentDark}, ${COLORS.accent})`,
-            border: "none", borderRadius: 6, color: generating ? "#fff" : "#04140a", fontWeight: 700,
-            cursor: generating ? "wait" : "pointer", fontSize: 12, fontFamily: "inherit",
+            background: submitting ? "#333" : `linear-gradient(135deg, ${COLORS.accentDark}, ${COLORS.accent})`,
+            border: "none", borderRadius: 6, color: submitting ? "#fff" : "#04140a", fontWeight: 700,
+            cursor: submitting ? "wait" : "pointer", fontSize: 12, fontFamily: "inherit",
             letterSpacing: 1, textTransform: "uppercase",
             opacity: !positive.trim() ? 0.4 : 1,
             transition: "all 0.2s",
-            boxShadow: generating ? "none" : "0 0 20px rgba(51,255,102,0.2)",
+            boxShadow: submitting ? "none" : "0 0 20px rgba(51,255,102,0.2)",
             whiteSpace: "nowrap",
           }}
         >
@@ -143,7 +145,7 @@ export default function PromptBar({
           <button
             onClick={onGenerateAll}
             disabled={!canGenerateAll}
-            title="Run every tab with a prompt through the current workflow (Ctrl+Shift+Enter)"
+            title="Add every tab with a prompt to the queue (Ctrl+Shift+Enter)"
             style={{
               padding: "6px 12px", background: "transparent",
               border: `1px solid ${canGenerateAll ? "#33ff6666" : COLORS.border}`, borderRadius: 6,
