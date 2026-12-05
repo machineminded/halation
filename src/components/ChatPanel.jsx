@@ -204,7 +204,7 @@ const linkBtn = {
   cursor: "pointer", fontSize: 11, fontFamily: IM.font,
 };
 
-function SettingsSheet({ settings, setSettings, availableClips, onReset }) {
+function SettingsSheet({ settings, setSettings, availableClips, availableGguf, onReset }) {
   const set = (k) => (v) => setSettings((s) => ({ ...s, [k]: v }));
   const clips = availableClips.includes(settings.clipName) || !settings.clipName
     ? availableClips
@@ -216,6 +216,52 @@ function SettingsSheet({ settings, setSettings, availableClips, onReset }) {
       display: "flex", flexDirection: "column", gap: 10, fontFamily: "inherit",
     }}>
       <label style={labelStyle}>
+        Backend
+        <select value={settings.backend} onChange={(e) => set("backend")(e.target.value)} style={selectStyle}>
+          <option value="clip">CLIP-loaded model (LoadedLLMAgent)</option>
+          <option value="gguf">GGUF via llama.cpp (LLM Text Processor)</option>
+        </select>
+      </label>
+      {settings.backend === "gguf" ? (
+        <>
+          {!availableGguf.installed ? (
+            <div style={{ fontSize: 10, color: COLORS.danger }}>
+              The "LLM Text Processor" node isn't installed on this ComfyUI (install it from ComfyUI Manager, then restart).
+            </div>
+          ) : (
+            <>
+              <label style={labelStyle}>
+                GGUF model
+                <select value={settings.ggufModel} onChange={(e) => set("ggufModel")(e.target.value)} style={selectStyle}>
+                  <option value="">{availableGguf.models.length ? "— choose —" : "No .gguf files in models/LLM"}</option>
+                  {availableGguf.models.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </label>
+              <label style={labelStyle}>
+                mmproj (only needed to send images)
+                <select value={settings.ggufMmproj} onChange={(e) => set("ggufMmproj")(e.target.value)} style={selectStyle}>
+                  {(availableGguf.mmprojs.length ? availableGguf.mmprojs : ["none"]).map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </label>
+            </>
+          )}
+          <label style={labelStyle} title="Passed straight to llama-cli, e.g. --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU">
+            Extra llama.cpp args
+            <input value={settings.ggufExtraArgs ?? ""} onChange={(e) => set("ggufExtraArgs")(e.target.value)}
+              placeholder="--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU"
+              style={{ ...inputStyle, width: "100%", marginTop: 4, boxSizing: "border-box" }} />
+          </label>
+          <label style={labelStyle}>
+            Thinking
+            <select value={settings.reasoning} onChange={(e) => set("reasoning")(e.target.value)} style={selectStyle}>
+              <option value="off">Off</option>
+              <option value="auto">Auto (model decides)</option>
+              <option value="on">On</option>
+            </select>
+          </label>
+        </>
+      ) : (
+      <label style={labelStyle}>
         LLM (CLIP) model
         {clips.length > 0 ? (
           <select value={settings.clipName} onChange={(e) => set("clipName")(e.target.value)} style={selectStyle}>
@@ -226,6 +272,7 @@ function SettingsSheet({ settings, setSettings, availableClips, onReset }) {
             style={{ ...inputStyle, width: "100%", marginTop: 4, boxSizing: "border-box" }} />
         )}
       </label>
+      )}
       <label style={labelStyle}>
         System prompt
         <textarea value={settings.systemPrompt} onChange={(e) => set("systemPrompt")(e.target.value)} rows={5}
@@ -238,7 +285,7 @@ function SettingsSheet({ settings, setSettings, availableClips, onReset }) {
       </label>
       <label style={labelStyle}>
         Max length <span style={valStyle}>{settings.maxLength}</span>
-        <input type="range" min={256} max={8192} step={256} value={settings.maxLength}
+        <input type="range" min={256} max={settings.backend === "gguf" ? 32768 : 8192} step={256} value={Math.min(settings.maxLength, settings.backend === "gguf" ? 32768 : 8192)}
           onChange={(e) => set("maxLength")(parseInt(e.target.value, 10))} style={sliderStyle} />
       </label>
       <button onClick={onReset} style={{ ...linkBtn, alignSelf: "flex-start", fontFamily: "inherit" }}>
@@ -280,7 +327,7 @@ export default function ChatPanel({
   messages, sending, connected,
   onSend, onStop, onClear, onUsePrompt,
   skills, activeSkill, onUnloadSkill,
-  settings, setSettings, onResetSettings, availableClips,
+  settings, setSettings, onResetSettings, availableClips, availableGguf,
   canAttachImage,
   collapsed, setCollapsed,
 }) {
@@ -380,7 +427,7 @@ export default function ChatPanel({
 
       {showSettings && (
         <SettingsSheet settings={settings} setSettings={setSettings}
-          availableClips={availableClips} onReset={onResetSettings} />
+          availableClips={availableClips} availableGguf={availableGguf} onReset={onResetSettings} />
       )}
 
       {/* Transcript */}

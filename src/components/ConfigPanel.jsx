@@ -198,7 +198,16 @@ function ConfigTab({
         </select>
         <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
           <DimInput value={genSize.w} onCommit={(w) => setGenSize({ label: `${w} × ${genSize.h}`, w, h: genSize.h })} />
-          <span style={{ color: COLORS.textDimmer, fontSize: 11 }}>×</span>
+          <button
+            type="button"
+            title="Swap width and height"
+            onClick={() => setGenSize({ label: `${genSize.h} × ${genSize.w}`, w: genSize.h, h: genSize.w })}
+            style={{
+              background: "transparent", border: `1px solid ${COLORS.border}`, borderRadius: 4,
+              color: COLORS.textDim, cursor: "pointer", fontSize: 13, lineHeight: 1,
+              padding: "3px 7px", flexShrink: 0,
+            }}
+          >⇄</button>
           <DimInput value={genSize.h} onCommit={(h) => setGenSize({ label: `${genSize.w} × ${h}`, w: genSize.w, h })} />
         </div>
       </div>

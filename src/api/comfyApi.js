@@ -177,7 +177,7 @@ export async function getQueue(serverUrl) {
   const data = await res.json();
   const norm = ([number, promptId, graph]) => {
     const nodes = Object.values(graph || {});
-    const kind = nodes.some((n) => n.class_type === "LoadedLLMAgent") ? "chat"
+    const kind = nodes.some((n) => n.class_type === "LoadedLLMAgent" || n.class_type === "LLMTextProcessor") ? "chat"
       : nodes.some((n) => n.class_type === "SaveImage" || n.class_type === "PreviewImage") ? "image"
       : "other";
     const text = nodes.find((n) => n.class_type === "CLIPTextEncode" && typeof n.inputs?.text === "string")?.inputs.text ?? "";
@@ -278,6 +278,26 @@ export function findOutputImages(outputs, preferredNodeId) {
     if (outputs[nodeId].images?.length) return outputs[nodeId].images;
   }
   return [];
+}
+
+/**
+ * Model and mmproj files the LLM Text Processor node can see. installed=false when
+ * the custom node isn't present on the server; lists are empty if no .gguf is found.
+ */
+export async function fetchGgufOptions(serverUrl) {
+  const none = { installed: false, models: [], mmprojs: [] };
+  try {
+    const res = await fetch(`${serverUrl}/object_info/LLMTextProcessor`);
+    if (!res.ok) return none;
+    const req = (await res.json())?.LLMTextProcessor?.input?.required;
+    if (!req) return none;
+    const list = (key) => (Array.isArray(req[key]?.[0]) ? req[key][0] : []);
+    return {
+      installed: true,
+      models: list("model").filter((m) => !/^No GGUF/i.test(m)),
+      mmprojs: list("mmproj"),
+    };
+  } catch { return none; }
 }
 
 /**
