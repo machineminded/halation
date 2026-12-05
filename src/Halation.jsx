@@ -3,7 +3,7 @@ import * as api from "./api/comfyApi";
 import { tools } from "./components/Toolbar";
 import { COMFYUI_DEFAULT, KREA2_DEFAULTS, MASK_FEATHER_PX, DEFAULT_LORA_1, CHAT_DEFAULTS, NO_OUTPAINT } from "./constants";
 import family from "./workflows/krea2";
-import { buildChatWorkflow, buildChatPrompt, extractChatReply } from "./workflows/chat";
+import { buildChatWorkflow, buildGgufChatWorkflow, buildChatPrompt, extractChatReply } from "./workflows/chat";
 import CHAT_SKILLS from "./data/chatSkills.json";
 import { COLORS } from "./styles";
 import { featherMaskImageData } from "./utils/maskFeather";
@@ -204,6 +204,7 @@ export default function Halation() {
   const [availableLoras, setAvailableLoras] = useState([]);
   const [availableUnets, setAvailableUnets] = useState([]);
   const [availableClips, setAvailableClips] = useState([]);
+  const [availableGguf, setAvailableGguf] = useState({ installed: false, models: [], mmprojs: [] });
   const [availableVaes, setAvailableVaes] = useState([]);
 
   // ---- Inpaint ----
@@ -267,10 +268,12 @@ export default function Halation() {
         if (silent && !connectedRef.current) setStatusMsg("Reconnected to ComfyUI");
         connectedRef.current = true;
         setConnected(true);
-        const [allLoras, models] = await Promise.all([
+        const [allLoras, models, gguf] = await Promise.all([
           api.fetchLoras(serverUrl),
           api.fetchModels(serverUrl),
+          api.fetchGgufOptions(serverUrl),
         ]);
+        setIfChanged(setAvailableGguf)(gguf);
         // Drop LoRAs the workflows apply on their own (matched in any subfolder)
         const loraList = allLoras.filter((l) => !family.hiddenLoras.includes(l.split(/[\\/]/).pop()));
         let loraCountChanged = false;
@@ -456,22 +459,31 @@ export default function Halation() {
 
   // ===========================================================================
   // Clear everything: canvas (image, mask, outpaint, view), the text in every prompt
-  // tab, and the saved prompt history (starred entries too). The ComfyUI queue and
-  // the generated-images History tab are left alone.
+  // tab, the saved prompt history (starred entries too), the History tab's images, and the chat conversation. The ComfyUI queue is left alone.
   // ===========================================================================
   const handleClearAll = useCallback(() => {
     handleClearMask();
     setCurrentImage(null);
     setCurrentImageFilename(null);
     setBatchResults([]);
+    setGeneratedImages([]); // the History tab
     setOutpaint(NO_OUTPAINT);
     setCanvasSize(genSize);
     setZoom(1);
     setPanOffset({ x: 0, y: 0 });
     setPromptTabState((st) => ({ ...st, tabs: st.tabs.map((t) => ({ ...t, positive: "", negative: "" })) }));
     setPromptHistory([]);
-    setStatusMsg("Cleared canvas, prompts and prompt history");
-  }, [handleClearMask, genSize]);
+    // Chat: stop a reply that's still being generated (so it can't reappear), then wipe
+    // the conversation and unload any skill — same as /clear.
+    const chatJob = chatJobRef.current;
+    if (chatJob) {
+      chatJob.abort.abort();
+      if (chatJob.promptId) api.cancelPrompt(serverUrl, chatJob.promptId);
+    }
+    setChatMessages([]);
+    setChatSkillName(null);
+    setStatusMsg("Cleared canvas, prompts, prompt history, image history and chat");
+  }, [handleClearMask, genSize, serverUrl]);
 
   // ===========================================================================
   // Load a local image file onto the canvas (File → Load Image, or drag & drop).
@@ -835,7 +847,27 @@ export default function Halation() {
         setChatMessages((prev) => prev.map((m) => (m.id === userMsg.id ? { ...m, image: thumb } : m)));
       }
 
-      const workflow = buildChatWorkflow({
+      let workflow;
+      if (chatSettings.backend === "gguf") {
+        if (!chatSettings.ggufModel) throw new Error("Pick a GGUF model in the chat settings");
+        if (imageName && (!chatSettings.ggufMmproj || chatSettings.ggufMmproj === "none")) {
+          throw new Error("Pick the matching mmproj file in the chat settings to send an image");
+        }
+        workflow = buildGgufChatWorkflow({
+          prompt: buildChatPrompt(history, text),
+          systemPrompt: skill
+            ? `${chatSettings.systemPrompt}\n\n${skill.instructions}`.trim()
+            : chatSettings.systemPrompt,
+          model: chatSettings.ggufModel,
+          mmproj: chatSettings.ggufMmproj,
+          seed: Math.floor(Math.random() * 2 ** 32),
+          maxLength: chatSettings.maxLength,
+          temperature: chatSettings.temperature,
+          reasoning: chatSettings.reasoning,
+          extraArgs: chatSettings.ggufExtraArgs,
+          imageName,
+        });
+      } else workflow = buildChatWorkflow({
         prompt: buildChatPrompt(history, text),
         systemPrompt: skill
           ? `${chatSettings.systemPrompt}\n\n${skill.instructions}`.trim()
@@ -843,7 +875,7 @@ export default function Halation() {
         clipName: chatSettings.clipName,
         seed: Math.floor(Math.random() * 2 ** 32),
         maxSteps: chatSettings.maxSteps,
-        maxLength: chatSettings.maxLength,
+        maxLength: Math.min(chatSettings.maxLength, 8192), // slider range for this backend; GGUF allows more
         temperature: chatSettings.temperature,
         maxImageSize: chatSettings.maxImageSize,
         imageName,
@@ -931,7 +963,7 @@ export default function Halation() {
           onUsePrompt={handleChatUsePrompt}
           settings={chatSettings} setSettings={setChatSettings}
           onResetSettings={() => setChatSettings(CHAT_DEFAULTS)}
-          availableClips={availableClips}
+          availableClips={availableClips} availableGguf={availableGguf}
           canAttachImage={!!currentImage}
           collapsed={chatCollapsed} setCollapsed={setChatCollapsed}
         />

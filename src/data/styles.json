@@ -37,6 +37,78 @@
         {
           "name": "Cross Processed",
           "prompt": "35mm cross processed slide film, boosted saturation, shifted color channels, teal shadows, orange highlights, high contrast"
+        },
+        {
+          "name": "Kodak Ektachrome",
+          "prompt": "Kodak Ektachrome E100 slide film, vivid saturated colors, clean cool blues, fine grain, crisp contrast, transparency film look"
+        },
+        {
+          "name": "Fuji Velvia",
+          "prompt": "Fuji Velvia 50 slide film, hyper-saturated greens and reds, deep contrast, landscape photography, rich punchy color"
+        },
+        {
+          "name": "Fuji Pro 400H",
+          "prompt": "Fujifilm Pro 400H, soft pastel palette, minty green and cool skin tones, airy highlights, gentle grain, wedding film look"
+        },
+        {
+          "name": "Kodak Gold 200",
+          "prompt": "Kodak Gold 200, warm nostalgic yellow cast, consumer film snapshot, mild grain, sunny summer feel, 1990s family photo"
+        },
+        {
+          "name": "Kodak Tri-X 400",
+          "prompt": "Kodak Tri-X 400 black and white, gritty contrasty grain, photojournalism look, rich midtones, documentary street photography"
+        },
+        {
+          "name": "Cinestill 800T",
+          "prompt": "CineStill 800T tungsten film, night street scene, cyan-teal shadows, red halation glow around neon lights, cinematic grain"
+        },
+        {
+          "name": "Kodak Vision3 500T",
+          "prompt": "Kodak Vision3 500T motion picture film, cinematic tungsten color, soft highlight rolloff, fine organic grain, 35mm movie still"
+        },
+        {
+          "name": "Lomography",
+          "prompt": "Lomography 35mm, heavy vignette, oversaturated colors, light leaks, soft focus edges, lo-fi toy camera look"
+        },
+        {
+          "name": "Expired Film",
+          "prompt": "expired 35mm film, faded washed-out colors, color shifts toward magenta and green, uneven development, heavy grain, light leaks"
+        },
+        {
+          "name": "Medium Format Portra",
+          "prompt": "Hasselblad 500C medium format, Kodak Portra 160, creamy skin tones, extremely shallow depth of field, smooth tonal gradation, 6x6 square frame"
+        },
+        {
+          "name": "Technicolor 3-Strip",
+          "prompt": "1950s Technicolor three-strip film, lush saturated primaries, rich reds and teals, studio lighting, classic Hollywood glamour"
+        },
+        {
+          "name": "Super 8 Home Movie",
+          "prompt": "Super 8mm home movie frame, warm faded color, visible grain, soft focus, gate weave, light leaks, 1970s nostalgic footage"
+        },
+        {
+          "name": "16mm Documentary",
+          "prompt": "16mm film documentary still, handheld naturalistic lighting, coarse grain, muted colors, raw cinéma vérité look"
+        },
+        {
+          "name": "Film Noir",
+          "prompt": "1940s film noir, black and white, hard venetian blind shadows, low-key lighting, cigarette smoke, dramatic chiaroscuro"
+        },
+        {
+          "name": "Infrared Film",
+          "prompt": "Kodak High Speed Infrared film, white foliage, dark skies, ethereal dreamlike glow, black and white, surreal landscape"
+        },
+        {
+          "name": "Instax Mini",
+          "prompt": "Fujifilm Instax Mini instant photo, slightly soft focus, direct flash, saturated colors, white border frame, casual snapshot"
+        },
+        {
+          "name": "Cyanotype",
+          "prompt": "cyanotype print, monochrome Prussian blue tones, high contrast, handmade alternative process, visible paper texture"
+        },
+        {
+          "name": "Pushed Color Negative",
+          "prompt": "color negative film pushed two stops, heavy grain, elevated contrast, crushed shadows, gritty low-light photography"
         }
       ],
       "digital": [
@@ -147,6 +219,22 @@
         {
           "name": "Tilt-Shift",
           "prompt": "tilt-shift lens, miniature effect, selective focus plane, soft edges, bright natural light, commercial editorial feel"
+        },
+        {
+          "name": "Double Exposure",
+          "prompt": "double exposure photograph, silhouette blended with landscape, overlapping translucent layers, in-camera multiple exposure, dreamy surreal"
+        },
+        {
+          "name": "Lensbaby Selective Focus",
+          "prompt": "Lensbaby selective focus lens, sharp center sweet spot, heavy radial blur toward edges, dreamy swirl, artistic bokeh"
+        },
+        {
+          "name": "Light Painting",
+          "prompt": "long exposure light painting, glowing neon trails drawn in the air, dark scene, tripod stability, vivid light streaks"
+        },
+        {
+          "name": "Vintage Daguerreotype",
+          "prompt": "daguerreotype portrait, 1850s silvered plate, mirror-like metallic surface, soft vignette, stiff pose, antique tonality"
         }
       ],
       "studio": [

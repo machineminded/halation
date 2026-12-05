@@ -40,6 +40,13 @@ export const CHAT_DEFAULTS = {
   maxLength: 8192,
   temperature: 0.7,
   maxImageSize: 1024,
+  // Chat backend: "clip" = LoadedLLMAgent on a CLIP-loaded model (above);
+  // "gguf" = the LLM Text Processor node running a .gguf through llama.cpp.
+  backend: "clip",
+  ggufModel: "",
+  ggufMmproj: "none", // set to a matching mmproj-*.gguf to send images
+  reasoning: "off",   // GGUF only: "off" | "auto" | "on"
+  ggufExtraArgs: "",  // GGUF only: raw extra llama-cli flags, e.g. "-ot per_layer_token_embd=CPU"
 };
 
 // AnyPaint outpainting: pixels to add on each side of the canvas image.
