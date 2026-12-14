@@ -144,7 +144,7 @@ export default function StylesPanel({ selectedStyle, setSelectedStyle }) {
           borderRadius: 6, padding: "8px 10px",
         }}>
           <div style={{ ...labelStyle, marginBottom: 4 }}>Style prompt appended</div>
-          <div style={{ fontSize: 10, color: COLORS.textDim, lineHeight: 1.5, wordBreak: "break-word" }}>
+          <div style={{ fontSize: 10, color: COLORS.textDim, lineHeight: 1.5, wordBreak: "break-word", userSelect: "text", cursor: "text" }}>
             {selectedStyle.prompt}
           </div>
         </div>

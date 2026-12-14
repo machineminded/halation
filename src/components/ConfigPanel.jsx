@@ -22,6 +22,7 @@ export default function ConfigPanel({
   // Sampling
   genSize, setGenSize, batchSize, setBatchSize, steps, setSteps, cfg, setCfg,
   seed, setSeed,
+  secondPass, setSecondPass, secondPassDenoise, setSecondPassDenoise,
   // Styles
   selectedStyle, setSelectedStyle,
   // History
@@ -88,6 +89,8 @@ export default function ConfigPanel({
             batchSize={batchSize} setBatchSize={setBatchSize}
             steps={steps} setSteps={setSteps} cfg={cfg} setCfg={setCfg}
             seed={seed} setSeed={setSeed}
+            secondPass={secondPass} setSecondPass={setSecondPass}
+            secondPassDenoise={secondPassDenoise} setSecondPassDenoise={setSecondPassDenoise}
             img2img={img2img}
           />
         )}
@@ -126,6 +129,7 @@ function ConfigTab({
   genSize, setGenSize, batchSize, setBatchSize,
   steps, setSteps, cfg, setCfg,
   seed, setSeed,
+  secondPass, setSecondPass, secondPassDenoise, setSecondPassDenoise,
   img2img,
 }) {
   return (
@@ -213,6 +217,26 @@ function ConfigTab({
       </div>
 
       <SliderRow label="Batch Size" value={batchSize} onChange={setBatchSize} min={1} max={8} step={1} />
+
+      {!img2img.enabled && (
+        <div style={{
+          display: "flex", flexDirection: "column", gap: 8, padding: 8, borderRadius: 6,
+          border: `1px solid ${secondPass ? "#33ff6644" : COLORS.border}`,
+          background: secondPass ? "#33ff660a" : "transparent",
+        }}>
+          <label
+            style={{ ...labelStyle, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}
+            title="Txt2img only: refine each image with a second low-denoise sampler pass"
+          >
+            <input type="checkbox" checked={secondPass} onChange={(e) => setSecondPass(e.target.checked)}
+              style={{ accentColor: COLORS.accent, margin: 0 }} />
+            Second Pass
+          </label>
+          {secondPass && (
+            <SliderRow label="Denoise" value={secondPassDenoise} onChange={setSecondPassDenoise} min={0} max={1} step={0.01} decimals={2} />
+          )}
+        </div>
+      )}
 
       <Img2ImgSection img2img={img2img} genSize={genSize} />
 

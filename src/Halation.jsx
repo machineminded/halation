@@ -155,7 +155,7 @@ export default function Halation() {
   // dropdown). It is intentionally decoupled from canvasSize, which tracks whatever image
   // is currently loaded on the canvas.
   const [genSize, setGenSize] = useState(defaultSize);
-  const [batchSize, setBatchSize] = useState(1); // txt2img/img2img only
+  const [batchSize, setBatchSize] = useState(KREA2_DEFAULTS.batchSize); // txt2img/img2img only
   const [batchResults, setBatchResults] = useState([]); // images from the last txt2img/img2img run
   const [zoom, setZoom] = useState(1);
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
@@ -190,6 +190,10 @@ export default function Halation() {
   const [unetName, setUnetName] = useState(KREA2_DEFAULTS.unetName);
   const [clipName, setClipName] = useState(KREA2_DEFAULTS.clipName);
   const [vaeName, setVaeName] = useState(KREA2_DEFAULTS.vaeName);
+
+  // ---- Second pass (txt2img only) ----
+  const [secondPass, setSecondPass] = useState(KREA2_DEFAULTS.secondPass);
+  const [secondPassDenoise, setSecondPassDenoise] = useState(KREA2_DEFAULTS.secondPassDenoise);
 
   // ---- LoRA ----
   const [loras, setLoras] = useState(
@@ -313,11 +317,11 @@ export default function Halation() {
 
   useEffect(() => { checkConnection(); }, []);
 
-  // Health check + model/LoRA rescan every 10s (skipped while the tab is hidden)
+  // Health check + model/LoRA rescan every 2s (skipped while the tab is hidden)
   useEffect(() => {
     const id = setInterval(() => {
       if (!document.hidden) checkConnection(true);
-    }, 10000);
+    }, 2000);
     return () => clearInterval(id);
   }, [checkConnection]);
 
@@ -468,11 +472,18 @@ export default function Halation() {
     setBatchResults([]);
     setGeneratedImages([]); // the History tab
     setOutpaint(NO_OUTPAINT);
-    setCanvasSize(genSize);
+    setGenSize(defaultSize); // resolution back to the default
+    setCanvasSize(defaultSize);
     setZoom(1);
     setPanOffset({ x: 0, y: 0 });
     setPromptTabState((st) => ({ ...st, tabs: st.tabs.map((t) => ({ ...t, positive: "", negative: "" })) }));
     setPromptHistory([]);
+    // LoRAs back to the default view: the 4-step LoRA in slot 1, nothing else.
+    // (It may live in a subfolder, so use the real path from the server's list.)
+    const defaultLora = availableLoras.includes(DEFAULT_LORA_1)
+      ? DEFAULT_LORA_1
+      : availableLoras.find((l) => l.split(/[\\/]/).pop() === DEFAULT_LORA_1) ?? DEFAULT_LORA_1;
+    setLoras(Array.from({ length: family.loraSlots }, (_, i) => ({ name: i === 0 ? defaultLora : "(none)", strength: i === 0 ? 0.3 : 1.0 })));
     // Chat: stop a reply that's still being generated (so it can't reappear), then wipe
     // the conversation and unload any skill — same as /clear.
     const chatJob = chatJobRef.current;
@@ -482,8 +493,8 @@ export default function Halation() {
     }
     setChatMessages([]);
     setChatSkillName(null);
-    setStatusMsg("Cleared canvas, prompts, prompt history, image history and chat");
-  }, [handleClearMask, genSize, serverUrl]);
+    setStatusMsg("Cleared canvas, prompts, prompt history, image history, LoRAs, resolution and chat");
+  }, [handleClearMask, defaultSize, serverUrl, availableLoras, family.loraSlots]);
 
   // ===========================================================================
   // Load a local image file onto the canvas (File → Load Image, or drag & drop).
@@ -630,6 +641,7 @@ export default function Halation() {
         unetName, clipName, vaeName,
         loras,
         initImageName, denoise: img2imgDenoise, batchSize,
+        secondPass, secondPassDenoise,
       });
     }
 
@@ -644,7 +656,7 @@ export default function Halation() {
     }));
     return prompt_id;
   }, [
-    seed, steps, cfg, willInpaint, batchSize,
+    seed, steps, cfg, willInpaint, batchSize, secondPass, secondPassDenoise,
     serverUrl, genSize, unetName, clipName, vaeName,
     loras, outpaint, referenceMaxEdge,
     img2imgEnabled, img2imgSource, img2imgCrop, img2imgDenoise,
@@ -676,10 +688,10 @@ export default function Halation() {
         const seen = new Set(prev.map((h) => h.url));
         return [...entries.filter((e) => !seen.has(e.url)), ...prev];
       });
-      // Every result lands in History. Only the LAST job to finish takes over the
-      // canvas, so a long queue doesn't keep yanking the image you're looking at.
+      // Every result lands in History, and each finished job shows on the canvas
+      // so you can watch a queue progress.
       const isLast = Object.keys(trackedRef.current).length === 0;
-      if (!meta.isInpaint && isLast) {
+      if (!meta.isInpaint) {
         setCurrentImage(entries[0].url); // canvasSize is synced by the currentImage effect
         setCurrentImageFilename(entries[0].filename);
         setBatchResults(entries);
@@ -1021,6 +1033,8 @@ export default function Halation() {
           batchSize={batchSize} setBatchSize={setBatchSize}
           steps={steps} setSteps={setSteps} cfg={cfg} setCfg={setCfg}
           seed={seed} setSeed={setSeed}
+          secondPass={secondPass} setSecondPass={setSecondPass}
+          secondPassDenoise={secondPassDenoise} setSecondPassDenoise={setSecondPassDenoise}
           queue={queue} tracked={tracked} queueProgress={progress}
           onQueueCancel={handleQueueCancel} onQueueClear={handleClearPending}
           generatedImages={generatedImages} currentImage={currentImage}

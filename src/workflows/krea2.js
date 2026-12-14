@@ -25,15 +25,21 @@ function julianDayNumber() {
  * LoadImage → VAEEncode, and KSampler runs at `denoise` instead of 1. The
  * uploaded image must already be width × height — cropping/scaling happens
  * client-side (see utils/crop.js).
+ *
+ * `secondPass` (txt2img only, adapted from krea2-t2i-2pass.json) feeds the first
+ * KSampler's latent into a second one with the same settings at
+ * `secondPassDenoise`, and decodes that instead.
  */
 function buildTxt2ImgWorkflow({
   positive, negative, width, height, seed, steps, cfg,
   unetName, clipName, vaeName,
   loras,
   initImageName, denoise, batchSize = 1,
+  secondPass = false, secondPassDenoise,
 }) {
   const { topModelRef, nodes: loraNodes } = buildLoraChain(loras, "731");
   const isImg2Img = !!initImageName;
+  const useSecondPass = secondPass && !isImg2Img;
 
   const latentNodes = isImg2Img
     ? {
@@ -60,6 +66,24 @@ function buildTxt2ImgWorkflow({
           _meta: { title: "EmptySD3LatentImage" },
         },
       };
+
+  const secondPassNodes = useSecondPass
+    ? {
+        "757": {
+          class_type: "KSampler",
+          inputs: {
+            // Offset so the second pass doesn't reuse the first pass's noise,
+            // while a fixed seed still reproduces the same image.
+            seed: seed + 1, steps: steps || 8, cfg: cfg || 1,
+            sampler_name: "er_sde", scheduler: "simple",
+            denoise: secondPassDenoise ?? KREA2_DEFAULTS.secondPassDenoise,
+            model: topModelRef,
+            positive: ["748", 0], negative: ["749", 0], latent_image: ["747", 0],
+          },
+          _meta: { title: "KSampler (second pass)" },
+        },
+      }
+    : {};
 
   return {
     "710": {
@@ -101,7 +125,7 @@ function buildTxt2ImgWorkflow({
     },
     "298": {
       class_type: "VAEDecode",
-      inputs: { samples: ["747", 0], vae: ["710", 0] },
+      inputs: { samples: [useSecondPass ? "757" : "747", 0], vae: ["710", 0] },
       _meta: { title: "VAE Decode" },
     },
     "740": {
@@ -109,6 +133,7 @@ function buildTxt2ImgWorkflow({
       inputs: { filename_prefix: `${julianDayNumber()}`, images: ["298", 0] },
       _meta: { title: "Save Image" },
     },
+    ...secondPassNodes,
     ...loraNodes,
   };
 }

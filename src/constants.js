@@ -21,7 +21,7 @@ export const KREA2_CANVAS_SIZES = [
   { label: "2304 × 1312 — Landscape (~3MP)", w: 2304, h: 1312 },
 ];
 
-export const KREA2_DEFAULT_CANVAS_INDEX = 9; // 1440×2080 Portrait (~3MP sweet spot)
+export const KREA2_DEFAULT_CANVAS_INDEX = 1; // 832×1216 Portrait (~1MP)
 
 // Text encoder shared by every workflow (txt2img, img2img, inpaint, chat).
 export const TEXT_ENCODER = "qwen3-vl-4b-heretic_int8.safetensors";
@@ -61,10 +61,13 @@ export const MASK_FEATHER_PX = 128;
 export const KREA2_DEFAULTS = {
   steps: 4,
   cfg: 1.0,
+  batchSize: 4, // txt2img/img2img only
   unetName: "kromafine_v1_turbo-int8convrot.safetensors",
   clipName: TEXT_ENCODER,
   vaeName: "wan_2.1_vae.safetensors",
   img2imgDenoise: 0.75,
+  secondPass: false, // txt2img only: refine the first pass with a second KSampler
+  secondPassDenoise: 0.1,
   brushSize: 80,
   maskFeather: true, // fade the exported inpaint mask outward by MASK_FEATHER_PX
   referenceMaxEdge: 384, // AnyPaint's reference_max_edge

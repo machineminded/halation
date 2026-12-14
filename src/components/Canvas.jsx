@@ -25,6 +25,14 @@ async function downloadImage(url, filename) {
   URL.revokeObjectURL(blobUrl);
 }
 
+// One at a time with a short gap: browsers can drop downloads fired all at once.
+async function downloadAll(images) {
+  for (const im of images) {
+    await downloadImage(im.url, im.filename);
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
 export default function Canvas({
   canvasSize,
   currentImage,
@@ -93,6 +101,16 @@ export default function Canvas({
     const t = setInterval(() => setSlide((i) => (i + 1) % n), slideSecs * 1000);
     return () => clearInterval(t);
   }, [gridOpen, playing, n, slideSecs]);
+  // The slide being viewed is also the canvas image. Deliberately keyed on the slide
+  // only, so picking an image elsewhere (strip, History) isn't immediately undone.
+  useEffect(() => {
+    if (gridOpen && batchResults[slide]) onSelectBatchImage?.(batchResults[slide]);
+  }, [gridOpen, slide]);
+  // Open on the image that's already on the canvas, so opening doesn't swap it
+  const toggleSlideshow = () => {
+    if (!gridOpen) setSlide(Math.max(0, batchResults.findIndex((im) => im.url === currentImage)));
+    setGridOpen(!gridOpen);
+  };
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
   const [isPanning, setIsPanning] = useState(false);
@@ -379,7 +397,7 @@ export default function Canvas({
 
           {batchResults.length > 1 && (
             <button
-              onClick={() => setGridOpen((o) => !o)}
+              onClick={toggleSlideshow}
               title="Browse all images from the last batch (←/→, Esc to close)"
               style={{
                 background: gridOpen ? COLORS.accent : "rgba(0,0,0,0.55)",
@@ -389,6 +407,21 @@ export default function Canvas({
               }}
             >
               {gridOpen ? "Close slideshow" : `View all (${batchResults.length})`}
+            </button>
+          )}
+
+          {batchResults.length > 1 && (
+            <button
+              onClick={() => downloadAll(batchResults)}
+              title="Download every image from the last batch"
+              style={{
+                background: "rgba(0,0,0,0.55)", border: `1px solid ${COLORS.border}`,
+                borderRadius: 6, color: COLORS.textDim, cursor: "pointer",
+                padding: "5px 8px", display: "flex", alignItems: "center", gap: 5,
+                fontSize: 10, fontFamily: "inherit", backdropFilter: "blur(4px)",
+              }}
+            >
+              <Icons.Download /> Download all ({batchResults.length})
             </button>
           )}
 
@@ -472,13 +505,13 @@ export default function Canvas({
               onMouseDown={(e) => e.stopPropagation()}
               onWheel={(e) => e.stopPropagation()}
               style={{
-                position: "absolute", inset: 0, zIndex: 5, background: `${COLORS.bgDark}f2`,
+                position: "absolute", inset: 0, zIndex: 5, background: `${COLORS.bgDark}fa`,
                 display: "flex", alignItems: "center", justifyContent: "center", padding: "48px 64px 120px",
               }}
             >
               <button onClick={() => setSlide((i) => (i - 1 + n) % n)} title="Previous (←)" style={{ ...navBtn, left: 12 }}>‹</button>
-              <img src={im.url} alt="" title="Click to load this image onto the canvas"
-                onClick={() => { onSelectBatchImage?.(im); setGridOpen(false); }}
+              <img src={im.url} alt="" title="Click to close the slideshow"
+                onClick={() => setGridOpen(false)}
                 style={{
                   maxWidth: "100%", maxHeight: "100%", objectFit: "contain", cursor: "pointer", borderRadius: 4,
                   border: `2px solid ${im.url === currentImage ? COLORS.accent : COLORS.border}`,
@@ -517,7 +550,7 @@ export default function Canvas({
                       fontFamily: "inherit", display: "flex", alignItems: "center", gap: 5,
                     }}><Icons.Download /> Download</button>
                   )}
-                  <span style={{ color: COLORS.textDimmer }}>Click image to load it onto the canvas</span>
+                  <span style={{ color: COLORS.textDimmer }}>Click image to close</span>
                 </div>
               </div>
             </div>
